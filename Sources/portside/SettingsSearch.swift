@@ -145,7 +145,7 @@ enum SettingsSearch {
         .init(.notch, "Alerts", "Alerts", "meeting soon timer battery low charging airpods beats headphones live levels bluetooth rain snow weather agent finished"),
         .init(.notch, "Music", "Music", "show music now playing media album art vinyl seek tint album colors paused song banner"),
         .init(.notch, "Agents", "Hide finished after", "dismiss done completed sessions minutes"),
-        .init(.notch, "Agents", "Agents", "claude codex opencode cursor copilot filter finished sessions project provider terminal time plan usage close after opening"),
+        .init(.notch, "Agents", "Agents", "claude codex opencode cursor copilot chatgpt bionic lm studio filter finished sessions project provider terminal time plan usage close after opening"),
         .init(.notch, "Files", "Files", "drop files tray airdrop hold keep for hour day week remove after dragging out"),
         .init(.notch, "Hotkeys", "Hotkeys", "hotkey shortcut keyboard open close shelf files clipboard search toggle"),
         .init(.notch, "Volume and brightness", "Volume and brightness", "hud volume brightness level indicator keys sound mute display replace macos osd accessibility"),

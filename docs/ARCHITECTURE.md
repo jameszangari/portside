@@ -84,7 +84,7 @@ Sources/portside/
   AgentFocus.swift          Focuses an agent's window: Terminal/iTerm tab by tty, else AX window by project name
   WidgetPreviews.swift      Debug only: `--render-widget-previews <dir>` renders sample widget tiles to PNG
   AgentHooks.swift          Installs / removes the Agents widget hook in ~/.claude and ~/.codex (embedded script)
-  AgentSessionDiscovery.swift  Read-only T3 statev2.sqlite and OpenCode opencode.db session rows for the Agents notch
+  AgentSessionDiscovery.swift  Read-only T3 statev2.sqlite, OpenCode opencode.db and Bionic ng-sessions.sqlite session rows for the Agents notch
   ChatGPTReplies.swift      ChatGPT chats replying or just done, read from the ChatGPT app's windows over Accessibility
   AudioPlayback.swift       Public process taps, local RMS playback gate and temporary audio-device lifecycle
   AudioPlaybackProbe.swift  Debug synthetic-stream and playback-gate verification
@@ -235,7 +235,7 @@ Sources/portside/
     SystemStatsWidget.swift Combined concentric rings and separate CPU / Memory gauges
     NowPlayingWidget.swift  Art, song, artist, controls: Spotify / Music (notifications + AppleScript), other players via MediaRemoteNowPlaying
     MediaRemoteNowPlaying.swift  System Now Playing stream and commands through the vendored adapter in /usr/bin/perl (private MediaRemote)
-    AgentStatusWidget.swift Coding agent provider, count, working/done (hook files + T3/OpenCode discovery)
+    AgentStatusWidget.swift Coding agent provider, count, working/done (hook files + T3/OpenCode/Bionic discovery)
     UsageWidget.swift       Claude / Codex 5-hour and weekly, Copilot monthly usage meters
   Support/                  Bundled resources: AppIcon-<px>.png (actool's flat render of AppIcon.icon), AppIconSail.svg and AppIconSail-Light.svg (the sail layer for the Dark and Light app icons) and MenuBarIcon-<px>.png
 Sources/AppLoginItemList/   C helper: read session Open at Login list (LSSharedFileList)
@@ -253,7 +253,7 @@ Tests/portsideTests/        XCTest target (`@testable import portside`); run wit
   TestWait.swift            waitUntil: polls a condition with a timeout instead of a fixed sleep
   NativeDockTests.swift     Hide and restore against an in-memory com.apple.dock: exact types, deleted keys, rollback, refusals, damaged backup
   AgentHooksTests.swift     Hook install and removal in a temporary home: user hooks kept, backups, modes, codex_hooks, the script's session file
-  AgentSessionDiscoveryTests.swift  T3 Code and OpenCode rows from fixture SQLite databases, T3 merge with the hook session
+  AgentSessionDiscoveryTests.swift  T3 Code, OpenCode and Bionic rows from fixture SQLite databases, T3 merge with the hook session
   RevealLatencyTests.swift  Percentiles, budget count, sample cap
   DiagnosticsTests.swift    Report contents and home folder redaction
   ModuleSettingsTests.swift Module choices, schema stamp, backups, rollback, malformed and future-schema files, saved choices at launch
