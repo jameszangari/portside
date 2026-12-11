@@ -40,8 +40,15 @@ struct ActivityIconSettings: Codable, Equatable {
     /// processes). Opt-in per app from the right-click menu.
     var workingApps: [String] = Self.defaultWorkingApps
 
-    /// Audio workstations keep the output running for their engine.
-    static let defaultMeasuredApps = [
+    /// Audio workstations keep the output running for their engine. Splice
+    /// (Electron) leaves its audio service's stream open after a preview.
+    static let defaultMeasuredApps = previousMeasuredApps + [
+        "com.splice.Splice",
+    ]
+
+    /// The list before Splice joined. A saved list still equal to it was
+    /// never customized, so it moves to the current defaults.
+    static let previousMeasuredApps = [
         "com.ableton.live",
         "com.apple.logic10",
         "com.bitwig.BitwigStudio",
@@ -65,7 +72,8 @@ struct ActivityIconSettings: Codable, Equatable {
         microphone = c.value(.microphone, or: true)
         audio = c.value(.audio, or: true)
         measureAudioPlayback = c.value(.measureAudioPlayback, or: false)
-        measuredApps = c.value(.measuredApps, or: Self.defaultMeasuredApps)
+        let saved = c.value(.measuredApps, or: Self.defaultMeasuredApps)
+        measuredApps = saved == Self.previousMeasuredApps ? Self.defaultMeasuredApps : saved
         working = c.value(.working, or: true)
         workingApps = c.value(.workingApps, or: Self.defaultWorkingApps)
     }

@@ -7,14 +7,16 @@ import os.log
 ///
 /// T3 Code stores run status in `~/.t3/userdata/statev2.sqlite`. OpenCode keeps
 /// busy/idle timestamps in `~/.local/share/opencode/opencode.db`. Both are
-/// read-only, local, and need no tokens. ChatGPT keeps no such record, so
+/// read-only, local, and need no tokens. Bionic (LM Studio) keeps one
+/// `ng-sessions.sqlite` per project under `~/.lmstudio/apps/bionic/projects`.
+/// ChatGPT keeps no such record, so
 /// `ChatGPTReplies` reads its windows instead. Hook-fed Claude/Codex files stay the
 /// primary source for CLI agents.
 enum AgentSessionDiscovery {
     private static let log = Logger(subsystem: "com.james.portside", category: "Widgets")
 
     /// Active and recently finished T3 runs, busy/recent OpenCode sessions,
-    /// and ChatGPT chats that are replying or just replied.
+    /// Bionic sessions, and ChatGPT chats that are replying or just replied.
     /// `existing` are hook sessions already loaded; used to skip OpenCode rows
     /// that T3 already surfaces for the same project folder.
     static func discover(existing: [AgentSession] = []) -> [AgentSession] {
@@ -32,6 +34,13 @@ enum AgentSessionDiscovery {
         let openCodeHost = openCodePID.flatMap { AgentFocus.hostApp(of: $0)?.localizedName } ?? "OpenCode"
         next.append(contentsOf: openCodeSessions(database: openCodeDatabase, excludingProjects: coveredProjects,
                                                  hostPID: openCodePID, hostName: openCodeHost))
+        if let bionic = runningApp(ofBundleIDs: [bionicBundleID]) {
+            for database in bionicDatabases {
+                next.append(contentsOf: bionicSessions(database: database, hostPID: bionic.processIdentifier,
+                                                       hostName: bionic.localizedName ?? "Bionic",
+                                                       launched: bionic.launchDate, scratchRoot: bionicProjects.path))
+            }
+        }
         next.append(contentsOf: ChatGPTReplies.shared.sessions())
         return next
     }
@@ -177,6 +186,82 @@ enum AgentSessionDiscovery {
                 project: projectName,
                 host: hostName,
                 focusBundleIDs: ["com.t3tools.t3code"]
+            ))
+        }
+        return sessions
+    }
+
+    // MARK: - Bionic
+
+    private static let bionicBundleID = "ai.elementlabs.bionic"
+
+    private static var bionicProjects: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".lmstudio/apps/bionic/projects")
+    }
+
+    private static var bionicDatabases: [URL] {
+        let projects = (try? FileManager.default.contentsOfDirectory(
+            at: bionicProjects, includingPropertiesForKeys: nil)) ?? []
+        return projects.map { $0.appendingPathComponent(".internal/ng-sessions.sqlite") }
+    }
+
+    /// Internal for tests, which pass a fixture database.
+    ///
+    /// A session's committed head is its newest chat entry. A turn ends with a
+    /// `forkPoint` entry (or `interrupted` / `error`); a `message` head means the
+    /// turn is still going. Only top-level, non-transient sessions count:
+    /// approval reviewers and compactions are child sessions. The session row's
+    /// time is not touched mid-turn, so the head entry's time counts too.
+    /// A message head older than this launch of the app was cut off by a quit.
+    static func bionicSessions(database: URL, hostPID: pid_t?, hostName: String,
+                               launched: Date?, scratchRoot: String) -> [AgentSession] {
+        guard FileManager.default.fileExists(atPath: database.path) else { return [] }
+        let sql = """
+        SELECT session_id, directory, head_type, updated FROM (
+          SELECT s.session_id,
+                 json_extract(s.session_json, '$.sessionParams.working_directory') AS directory,
+                 json_extract(e.entry_json, '$.type') AS head_type,
+                 max(s.updated_timestamp, coalesce(json_extract(e.entry_json, '$.createdTimestamp'), 0)) AS updated
+          FROM sessions s
+          JOIN chat_entries e ON e.id = s.committed_head_entry_id
+          WHERE s.parent_session_id IS NULL
+            AND s.is_transient = 0
+            AND s.is_temporary = 0
+        )
+        WHERE head_type = 'message'
+           OR updated >= CAST((strftime('%s','now') - 1800) AS INTEGER) * 1000
+        ORDER BY updated DESC
+        LIMIT 20;
+        """
+        var rows: [[String: String]] = []
+        let status = query(sql, database: database) { rows.append($0) }
+        if status != SQLITE_OK {
+            log.error("bionic agents: sqlite \(status)")
+            return []
+        }
+
+        var sessions: [AgentSession] = []
+        for row in rows {
+            guard let id = row["session_id"], !id.isEmpty else { continue }
+            let updated = Date(timeIntervalSince1970: TimeInterval(Int64(row["updated"] ?? "") ?? 0) / 1000)
+            let working = row["head_type"] == "message"
+            if working, let launched, updated < launched { continue }
+            // A session outside any project runs in Bionic's own scratch folder.
+            let directory = row["directory"] ?? ""
+            let name = URL(fileURLWithPath: directory).lastPathComponent
+            let project = directory.hasPrefix(scratchRoot) || name.isEmpty || name == "/" ? nil : name
+            sessions.append(AgentSession(
+                id: "bionic:\(id)",
+                provider: AgentProvider.named("bionic"),
+                pid: hostPID ?? 0,
+                state: working ? .running : .done,
+                needsAttention: false,
+                ended: false,
+                updated: updated,
+                project: project,
+                host: hostName,
+                focusBundleIDs: [bionicBundleID]
             ))
         }
         return sessions

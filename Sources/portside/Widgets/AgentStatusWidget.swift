@@ -75,7 +75,7 @@ final class AgentStatusWidget: DockWidget {
             }
             next.append(located)
         }
-        // T3 Code / OpenCode / ChatGPT do not fire Claude hooks; merge their local DBs.
+        // T3 Code / OpenCode / ChatGPT / Bionic do not fire Claude hooks; merge their local DBs.
         next = Self.merged(hooks: next, discovered: AgentSessionDiscovery.discover(existing: next))
         next.sort { $0.updated > $1.updated }
         // An answered prompt writes no hook file; look again soon so "Needs
@@ -218,6 +218,10 @@ struct AgentProvider: Hashable, Identifiable {
             AgentProvider(id: "chatgpt", name: "ChatGPT", vendor: "OpenAI",
                           bundleIDs: ["com.openai.codex", "com.openai.chat"],
                           color: Color(red: 0.06, green: 0.64, blue: 0.50))
+        case "bionic":
+            AgentProvider(id: "bionic", name: "Bionic", vendor: "LM Studio",
+                          bundleIDs: ["ai.elementlabs.bionic"],
+                          color: Color(red: 0.55, green: 0.45, blue: 0.95))
         default:
             AgentProvider(id: id, name: id.capitalized, vendor: id.capitalized,
                           bundleIDs: ["com.t3tools.t3code"], color: .gray)
@@ -237,7 +241,7 @@ struct AgentProvider: Hashable, Identifiable {
     private static var icons: [String: NSImage?] = [:]
 }
 
-/// One agent session: a Claude/Codex hook file, or a T3 / OpenCode / ChatGPT discovery row.
+/// One agent session: a Claude/Codex hook file, or a T3 / OpenCode / ChatGPT / Bionic discovery row.
 struct AgentSession: Equatable {
     let id: String
     let provider: AgentProvider

@@ -39,7 +39,7 @@ Signed with a Developer ID and notarized. macOS asks for each permission only wh
 | 🎵 | **Top Notch** | Hover the notch | Music, agents, meetings, files, clipboard, AirPods | Preview, off by default |
 | 🧭 | **Menu Bar Shelf** | Click the menu bar icon | Hide, group and restyle menu bar items | Experimental |
 | 🌈 | **Music visualizer** | Play a song | The menu bar glows, bounces or waves with the music | Off by default |
-| 🤖 | **Agent status** | Start a coding agent | Claude Code, Codex, OpenCode, T3 Code and ChatGPT progress | With Agents widget or Top Notch |
+| 🤖 | **Agent status** | Start a coding agent | Claude Code, Codex, OpenCode, T3 Code, Bionic and ChatGPT progress | With Agents widget or Top Notch |
 | 🔎 | **Command Center** | ⌥Space | Search apps, commands, files, snippets and servers | Optional, off by default |
 | 🔀 | **App Switcher** | ⌥Tab | Switch apps or windows, ⌘Tab left alone | Optional, off by default |
 
@@ -140,7 +140,7 @@ The menu bar's background moves with the song (Settings > Menu Bar > Music).
 | Dock widget | Provider icon with a spinning ring, a count badge, a check when done |
 | App icons | Working dots on T3 Code, Claude and Codex while their agents run |
 
-- Works with Claude Code, Codex, OpenCode, T3 Code (including Cursor in T3) and ChatGPT chats.
+- Works with Claude Code, Codex, OpenCode, T3 Code (including Cursor in T3), Bionic (LM Studio) and ChatGPT chats.
 - Click an agent to jump to its exact Terminal or iTerm tab, or its window.
 - Claude Code and Codex CLI need Agent Hooks once (Settings > Widgets), which back up your files first.
 
