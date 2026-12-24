@@ -258,7 +258,7 @@ final class MenuBarShelf {
 /// The live surface: a control item on the right and a separator to its left.
 @MainActor
 final class StatusItemShelfSurface: NSObject, MenuBarShelfSurface {
-    static let controlName = "PortsideShelfControl"
+    nonisolated static let controlName = "PortsideShelfControl"
     static let separatorName = "PortsideShelfSeparator"
     static let alwaysHiddenName = "PortsideShelfAlwaysHiddenSeparator"
     nonisolated static let revealedLength: CGFloat = 14
@@ -318,11 +318,17 @@ final class StatusItemShelfSurface: NSObject, MenuBarShelfSurface {
         }
     }
 
-    func install() {
-        guard control == nil else { return }
-        Self.seedPositions()
+    /// macOS looks up a saved place by an icon's name and ignores a new
+    /// default for a name it knows. A name it has not seen goes where asked.
+    private func installControl() {
         let control = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        control.autosaveName = Self.controlName
+        if dividerMode {
+            let place = MenuBarControlPlace.saved()
+            UserDefaults.standard.set(place.position, forKey: "NSStatusItem Preferred Position \(place.name)")
+            control.autosaveName = place.name
+        } else {
+            control.autosaveName = Self.controlName
+        }
         control.behavior = []
         if let button = control.button {
             button.target = self
@@ -330,6 +336,23 @@ final class StatusItemShelfSurface: NSObject, MenuBarShelfSurface {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         self.control = control
+    }
+
+    /// Puts the control back at the left end, under a new name. Only this
+    /// icon is redrawn. Not for the separator way of hiding, which needs the
+    /// control right of its separator.
+    func moveControlToLeftEnd() {
+        guard dividerMode, let old = control else { return }
+        NSStatusBar.system.removeStatusItem(old)
+        MenuBarControlPlace.advance()
+        installControl()
+        setControlHidden(controlHidden)
+    }
+
+    func install() {
+        guard control == nil else { return }
+        Self.seedPositions()
+        installControl()
         let separator = NSStatusBar.system.statusItem(withLength: Self.revealedLength)
         separator.autosaveName = Self.separatorName
         separator.behavior = []

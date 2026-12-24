@@ -120,7 +120,7 @@ enum SettingsSearch {
         .init(.menuBar, "Open with", "Scroll on the menu bar", "swipe wheel"),
         .init(.menuBar, "Open with", "Hover over the menu bar", "pointer rest"),
         .init(.menuBar, "Hide again", "Smart hide again", "rehide auto timer switch apps delay"),
-        .init(.menuBar, "Icons", "Menu bar icon", "eye symbol upload image custom remove grid"),
+        .init(.menuBar, "Icons", "Menu bar icon", "eye arrow chevron dots curtains door symbol upload image custom remove grid"),
         .init(.menuBar, "Portside Bar style", "Portside Bar look", "match dock custom system theme"),
         .init(.menuBar, "Portside Bar style", "Portside Bar icon size", "bigger smaller"),
         .init(.menuBar, "Menu bar shape", "Pills around items", "shape full notch split rounded theme color"),

@@ -130,11 +130,14 @@ struct MenuBarLook: Codable, Equatable {
         return copy
     }
 
-    /// The SF Symbol to draw. A chosen symbol fills in while the items show,
-    /// when it has a filled form. Nil means no symbol: an image, or no icon.
+    /// The SF Symbol to draw. While the items show, a suggested symbol swaps
+    /// for its open form and any other fills in, when it has a filled form. Nil means no symbol: an image, or no icon.
     func controlSymbol(hidden: Bool, exists: (String) -> Bool = { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }) -> String? {
         guard controlIcon == .symbol else { return controlIcon.symbol(hidden: hidden) }
         guard let customSymbol, exists(customSymbol) else { return MenuBarControlIcon.eye.symbol(hidden: hidden) }
+        if let choice = MenuBarIconChoice.choice(for: customSymbol) {
+            return !hidden && exists(choice.shown) ? choice.shown : customSymbol
+        }
         let filled = customSymbol + ".fill"
         return !hidden && !customSymbol.hasSuffix(".fill") && exists(filled) ? filled : customSymbol
     }

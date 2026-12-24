@@ -81,6 +81,8 @@ final class LiveMenuBarTriggerEnvironment: MenuBarTriggerEnvironment {
     func pointerInMenuBar() -> Bool {
         guard let primary = NSScreen.screens.first else { return false }
         let point = NSEvent.mouseLocation
+        // The open Portside Bar is part of the menu bar, gap included.
+        if let bar = MenuBarOverflowPanel.shownFrame, bar.insetBy(dx: -8, dy: -8).contains(point) { return true }
         let flipped = CGPoint(x: point.x, y: primary.frame.maxY - point.y)
         return menuBarStrips().contains { $0.contains(flipped) }
     }

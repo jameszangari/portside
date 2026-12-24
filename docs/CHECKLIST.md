@@ -2,6 +2,27 @@
 
 Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and the backlog. The long dated build log that used to live here was removed for the public release; it is in the git history.
 
+## Menu bar polish (2026-12-24)
+
+- [x] Portside's menu bar icon always sits at the left end of the icons on macOS 27 (`MenuBarControlPlace.swift`). macOS ignores a new default position for a status item name it already knows, so the icon has a new name, and gets another if something is ever drawn left of it. Checked at launch, when an app opens, and after a change in Layout or a Command-drag. No permission and no menu bar restart. The older separator way of hiding keeps the icon right of the divider, which it needs.
+- [x] Menu bar icon picker has its own 32 suggestions (`MenuBarIconChoices.swift`) in place of the dock group list: Open and close, Arrows, Storage, Simple. All but Dots and Lines change while your icons show; pointing at one previews that. Search still covers every SF Symbol.
+- [x] First Settings open is quicker: the window is built 3 s after launch instead of on the first click (147 ms to about 40 ms on screen, debug build), and the login-item check no longer holds up the main thread. The `Settings` log category has the timings.
+- [ ] With "Open Settings at launch" on, Settings still waits for launch itself: about 1 s from process start, of which Settings is 0.17 s. Menu bar, Dock hiding and dock setup run first.
+- [x] Visible in the layout editor matches the real menu bar on macOS 27: order, and which Apple icons are on, come from what MenuBarAgent draws. It used to append a fixed list of Apple items in a fixed order. Anything visible but not drawn is under Off screen.
+- [ ] Hand check: dragging Wi-Fi, Sound, Battery or Portside's own icon to a new place in Visible. It is a real Command-drag and is checked after, but has only run against a fake bar.
+- [x] ChatGPT stayed on the bar while hidden with the Native method. macOS files an icon under whichever app started its program, and ChatGPT's entry listed only a Portside test build it had once run, not ChatGPT itself. Portside now adds the app's own icon to its entry when it hides it. Checked on the real bar with the old and new build.
+- [x] One saved order. The Portside Bar listed hidden icons alphabetically and the editor in the order macOS reported them, so a drop looked like it did nothing. Both now follow the order you set.
+- [x] Rearranging hidden icons no longer takes the pointer or restarts the menu bar: they are not on screen, so only the saved order changes. A real Command-drag is left for a Visible icon given a new place without Layout Access, and it can now go to the right end.
+- [x] New layout editor (`MenuBarArrangeEditor.swift`): one drag across all three sections, icons make room as you move, names on hover, Undo. A failed real drag shows where the icon really is.
+- [x] The Portside Bar opens from the last scan instead of asking every running app first (it waited after 30 s idle or any app launch or quit), then updates in place. It fades and drops in, names show in a label below instead of resizing it, icons have hover, pressed and open states, it closes after you choose something in a menu, and it wraps on narrow displays.
+- [x] Portside Bar: drag icons to reorder; with the shortcut, arrow keys, Return and typing a name; Arrange Icons and Quit in the right-click menu. Move to Hidden or Visible keeps it open.
+- [x] The pointer on the open bar counts as on the menu bar, so it no longer hides under the pointer.
+- [x] The layout editor reads apps in parallel, like the bar.
+- Finding: `CFFIXED_USER_HOME` does not isolate the menu bar's saved arrangement. It is in the `com.james.portside` defaults domain, which macOS serves from the real home, so a debug copy reads and can change your real sections and order. Do not drag in the Layout page of a test copy.
+- Debug builds: `PORTSIDE_BAR_DEMO=1` shows the Portside Bar with running apps' icons for a screenshot; clicks do nothing.
+- [ ] Hand test: drag in the editor and in the bar; open an item with a menu and one with a window; double-click for Always Hidden; the shortcut's keyboard control; a second display.
+- Known gaps: Apple's own icons cannot be reordered by Portside; hidden icons show their app's icon, not their live menu bar picture; dragging an icon out of the bar into another section is only in Settings.
+
 ## Command Center: Raycast parity (2026-12-24)
 
 - [x] Favorites, aliases, a shortcut for any result, hidden rows, sections before you type, typed text after a name, web search fallback, copy or paste on Return, a question before anything that loses work.

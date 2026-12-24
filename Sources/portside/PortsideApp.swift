@@ -323,6 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hideHotKey: HotKey?
     private var settingsHotKey: HotKey?
     private var settingsHotKeyObserver: AnyCancellable?
+    private var menuBarIconObserver: AnyCancellable?
     private var commandCenter: CommandCenter?
     /// Command Center's window rows, given the window registry once the dock runs.
     @MainActor private lazy var openWindows = OpenWindowsProvider()
@@ -367,11 +368,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agentNotch = AgentNotch(model: dockModel, widgets: engine.widgets)
         menuBarVisualizer = MenuBarVisualizer(model: dockModel, widgets: engine.widgets)
         UpdateMonitor.shared.start(model: dockModel)
-        if dockModel.openSettingsOnLaunch { runOpenSettingsCommand() }
+        if dockModel.openSettingsOnLaunch {
+            runOpenSettingsCommand()
+        } else {
+            // One shot, after launch's own work, so the first open is quick.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                self?.settingsController()?.prepare()
+            }
+        }
         #if DEBUG
         MainActor.assumeIsolated { commandCenter?.showScreenshot() }
         #endif
         #if DEBUG
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PORTSIDE_BAR_DEMO"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [dockModel] in
+                MenuBarOverflowPanel.demo.showDemo(look: dockModel.menuBarTriggers.look.panelLook(dock: dockModel.look))
+            }
+        }
+        #endif
         // `PORTSIDE_OPEN_SETTINGS_AFTER=5`: opens Settings that many seconds
         // after launch, to profile opening it while another app is in front.
         if let delay = ProcessInfo.processInfo.environment["PORTSIDE_OPEN_SETTINGS_AFTER"].flatMap(Double.init) {
@@ -501,6 +516,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if shelf.hidesByMembership {
                     layout.positionTable = MenuBarPositionTable(grant: menuBarLayoutFile)
                 }
+                layout.controlPlace = { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let frame = self?.menuBarAssertionSurface?.controlFrame,
+                              let screen = NSScreen.screens.first(where: { $0.frame.intersects(frame) }) else { return nil }
+                        let top = NSScreen.screens.first?.frame.maxY ?? 0
+                        return (WindowManager.accessibilityRect(frame, primaryTop: top), screen.frame.minX...screen.frame.maxX)
+                    }
+                }
+                layout.moveControl = { [weak self] in MainActor.assumeIsolated { self?.menuBarAssertionSurface?.moveControlToLeftEnd() } }
+                // The icon was turned on.
+                menuBarIconObserver = dockModel.$menuBarTriggers.map(\.look.controlIcon).removeDuplicates().dropFirst()
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak layout] _ in MainActor.assumeIsolated { layout?.keepControlAtEnd() } }
                 layout.onGroupsChanged = { [weak self] in MainActor.assumeIsolated { self?.menuBarAssertionSurface?.groupsDidChange() } }
                 triggers.beforeReveal = { [weak self, weak layout] in
                     MainActor.assumeIsolated {
@@ -509,6 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         layout?.restoreOrderBeforeReveal()
                     }
                 }
+                layout.hiddenItemsUseMenuBar = { [weak self] in MainActor.assumeIsolated { self?.dockModel.menuBarPresentation != .portsideBar } }
                 layout.movesRealItems = { [weak self] in MainActor.assumeIsolated { self?.dockModel.menuBarTriggers.arrangement != .manual } }
                 try modules.register(MenuBarLayoutModule(service: layout))
                 try modules.register(ClipboardModule(service: ClipboardService.shared))
@@ -573,6 +602,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 },
                 emptyClickToggles: { [weak self] in MainActor.assumeIsolated { self?.dockModel.menuBarTriggers.emptyClick ?? false } },
                 dismissBar: { [weak self] in MainActor.assumeIsolated { _ = self?.menuBarTriggers?.activate(.control, action: .hide) } },
+                freshSnapshot: { await MenuBarSnapshotCache.live.refresh().value },
                 warmItems: { MenuBarSnapshotCache.live.warm() },
                 itemsChanged: { MenuBarSnapshotCache.live.changed() },
                 // From the trigger service, not the model: a setting's change
@@ -583,6 +613,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onToggle: onToggle,
                 turnOff: turnOff
             )
+            assertionSurface.opensWithKeyboard = { [weak self] in self?.menuBarTriggers?.lastTrigger == .hotkey }
+            assertionSurface.saveBarOrder = { [weak self] bundles, group in self?.menuBarLayout?.setBarOrder(bundles, group: group) }
+            assertionSurface.openArrangeSettings = { [weak self] in self?.openSettings(tab: .menuBar) }
             assertionSurface.moveLegacyItem = { [weak self] id, section in
                 Task { @MainActor [weak self] in
                     guard let layout = self?.menuBarLayout else { return }
@@ -662,8 +695,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A normal window, so Portside activates while it is open. The dock
     /// panel itself stays non-activating. `tab` picks the pane first.
     func openSettings(tab: SettingsTab? = nil) {
-        guard let dockEngine else { return }
-        let controller = settings ?? MainActor.assumeIsolated {
+        guard let controller = settingsController() else { return }
+        if let tab { controller.show(tab: tab) } else { controller.show() }
+    }
+
+    private func settingsController() -> SettingsWindowController? {
+        if let settings { return settings }
+        guard let dockEngine else { return nil }
+        let controller = MainActor.assumeIsolated {
             SettingsWindowController(
                 dockModel: dockModel, layout: dockEngine.layout, nativeDock: nativeDock, trash: dockEngine.trash,
                 badges: dockEngine.badges, widgets: dockEngine.widgets,
@@ -678,7 +717,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             dockEngine?.reservation.usableFrame(of: screen) ?? screen.visibleFrame
         }
         settings = controller
-        if let tab { controller.show(tab: tab) } else { controller.show() }
+        return controller
     }
 
     /// The standard About panel with the brand icon, the version from

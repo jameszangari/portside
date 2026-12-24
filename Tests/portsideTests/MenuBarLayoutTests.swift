@@ -265,6 +265,66 @@ final class MenuBarLayoutTests: XCTestCase {
         XCTAssertEqual(world.order, ["|1", "C", "A", "B"], "Manual still does what a Layout edit asks")
     }
 
+    func testHiddenOrderIsShownBackAndNeverDrags() async {
+        let world = World(["|1", "A", "B", "C"])
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        await layout.beginEditing()
+        for name in ["A", "B", "C"] { _ = await layout.drop(Self.id(name), into: .hidden) }
+        func hidden() -> [String] { layout.rows.filter { $0.section == .hidden }.map(\.id) }
+        XCTAssertEqual(hidden(), ["A", "B", "C"].map(Self.id))
+        let changes = shelf.membershipChanges
+        _ = await layout.arrange(Self.id("C"), into: .hidden, order: ["C", "A", "B"].map(Self.id))
+        XCTAssertEqual(hidden(), ["C", "A", "B"].map(Self.id), "the editor shows the order it saved")
+        XCTAssertEqual(world.dragCount, 0)
+        XCTAssertEqual(shelf.membershipChanges, changes, "a new order hides nothing new")
+        XCTAssertTrue(layout.canUndo)
+        layout.undo()
+        XCTAssertEqual(hidden(), ["A", "B", "C"].map(Self.id))
+        XCTAssertFalse(layout.canUndo)
+    }
+
+    func testBarOrderKeepsAppsThatAreNotShown() async {
+        let world = World(["|1", "A", "B", "C"])
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        await layout.beginEditing()
+        for name in ["A", "B", "C"] { _ = await layout.drop(Self.id(name), into: .hidden) }
+        let bundles = ["A", "B", "C"].map { MenuBarLayoutService.bundle(of: Self.id($0)) }
+        layout.setBarOrder([bundles[2], bundles[0]], group: nil)
+        XCTAssertEqual(MenuBarArrangementStore(defaults: defaults).order[.hidden], [bundles[2], bundles[1], bundles[0]])
+        XCTAssertEqual(world.dragCount, 0)
+    }
+
+    func testVisibleIconCanGoLastAndAFailedDragShowsTheTruth() async {
+        let world = World(["|1", "A", "B", "C"])
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        await layout.beginEditing()
+        func visible() -> [String] { layout.rows.filter { $0.section == .visible && ["A", "B", "C"].map(Self.id).contains($0.id) }.map(\.id) }
+        _ = await layout.arrange(Self.id("A"), into: .visible, order: ["B", "C", "A"].map(Self.id))
+        XCTAssertEqual(world.order, ["|1", "B", "C", "A"])
+        let drags = world.dragCount
+        _ = await layout.arrange(Self.id("A"), into: .visible, order: ["B", "C", "A"].map(Self.id))
+        XCTAssertEqual(world.dragCount, drags, "already there")
+        world.set(works: false)
+        _ = await layout.arrange(Self.id("A"), into: .visible, order: ["A", "B", "C"].map(Self.id))
+        XCTAssertEqual(visible(), ["B", "C", "A"].map(Self.id), "still where macOS draws it")
+    }
+
+    func testHiddenOrderLeavesTheMenuBarAloneWhenOnlyThePortsideBarShowsIt() async {
+        let world = World(["|1", "A", "B"])
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        let fake = FakeTable([bundleKey("A"): 300, bundleKey("B"): 200])
+        layout.positionTable = fake
+        layout.hiddenItemsUseMenuBar = { false }
+        await layout.beginEditing()
+        _ = await layout.drop(Self.id("A"), into: .hidden)
+        _ = await layout.drop(Self.id("B"), into: .hidden, before: Self.id("A"))
+        XCTAssertEqual(fake.writes, 0, "no menu bar restart")
+    }
+
     private final class FakeTable: MenuBarPositionStoring {
         var table: [String: Int]
         var writes = 0

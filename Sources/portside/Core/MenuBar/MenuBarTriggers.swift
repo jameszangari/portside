@@ -408,6 +408,7 @@ final class MenuBarTriggerService: ObservableObject {
         }
         if wantReveal {
             guard shelf.mode == .hidden else { return .revealed }
+            lastTrigger = trigger
             beforeReveal()
             shelf.reveal()
             noteOpened()
@@ -434,6 +435,7 @@ final class MenuBarTriggerService: ObservableObject {
     /// Double-click, Option-click and the second shortcut: also shows Always Hidden.
     func showAlwaysHidden(_ trigger: MenuBarTrigger = .control) {
         guard refusal(for: trigger) == nil, shelf.alwaysHiddenEnabled else { return }
+        lastTrigger = trigger
         beforeReveal()
         shelf.showAlwaysHidden()
         noteOpened()
@@ -441,6 +443,8 @@ final class MenuBarTriggerService: ObservableObject {
 
     /// Runs just before the shelf opens, so items appear in their saved order.
     var beforeReveal: () -> Void = {}
+    /// What opened the shelf. A shortcut also gives the Portside Bar the keyboard.
+    private(set) var lastTrigger: MenuBarTrigger?
 
     private func noteOpened() {
         rehidePending = true

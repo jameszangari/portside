@@ -667,11 +667,13 @@ private struct MenuBarIconPreview: View {
     }
 }
 
-/// Pick the menu bar icon from every SF Symbol, or use your own image.
+/// Pick the menu bar icon: suggestions that show whether your icons are
+/// hidden, a search of every SF Symbol, or your own image.
 private struct MenuBarIconPicker: View {
     @ObservedObject var dockModel: DockModel
     @State private var query = ""
-    @State private var results = SymbolCatalog.suggested
+    @State private var results: [String] = []
+    @State private var hovered: String?
     @State private var failed = false
 
     private var look: MenuBarLook { dockModel.menuBarTriggers.look }
@@ -704,31 +706,17 @@ private struct MenuBarIconPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             SettingsTextField("Search symbols", text: $query, kind: .search)
             ScrollView {
-                if results.isEmpty {
-                    Text("No symbols match").foregroundStyle(.secondary).padding(.top, 24)
-                }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 8), spacing: 2) {
-                    ForEach(results, id: \.self) { name in
-                        let selected = look.controlIcon == .symbol && look.customSymbol == name
-                        Image(systemName: name)
-                            .font(.system(size: 16))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 34)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(selected ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.0001))
-                            )
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                change {
-                                    $0.controlIcon = .symbol
-                                    $0.customSymbol = name
-                                }
-                            }
-                            .help(name)
-                            .accessibilityLabel(name)
-                            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(MenuBarIconChoice.groups) { group in
+                            Text(group.title).font(.caption).foregroundStyle(.secondary)
+                            grid(group.choices.map(\.hidden))
+                        }
                     }
+                } else if results.isEmpty {
+                    Text("No symbols match").foregroundStyle(.secondary).padding(.top, 24)
+                } else {
+                    grid(results)
                 }
             }
             .frame(height: 260)
@@ -744,13 +732,46 @@ private struct MenuBarIconPicker: View {
             HStack {
                 Button("Upload Image…", action: upload)
                 Spacer()
-                Button("Eye") { change { $0.controlIcon = .eye } }
                 Button("No Icon") { change { $0.controlIcon = .off } }
             }
         }
         .padding(12)
         .frame(width: 320)
-        .onChange(of: query) { _, text in results = SymbolCatalog.shared.search(text) }
+        .onChange(of: query) { _, text in results = MenuBarIconChoice.search(text, catalog: SymbolCatalog.shared.search(text)) }
+    }
+
+    private func grid(_ names: [String]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 8), spacing: 2) {
+            ForEach(names, id: \.self) { tile($0) }
+        }
+    }
+
+    /// Pointing at a tile shows how it looks while your icons are showing.
+    private func tile(_ name: String) -> some View {
+        let selected = look.pickedSymbol == name
+        let choice = MenuBarIconChoice.choice(for: name)
+        let title = choice?.title ?? name
+        return Image(systemName: hovered == name ? choice?.shown ?? name : name)
+            .font(.system(size: 16))
+            .frame(maxWidth: .infinity)
+            .frame(height: 34)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.35) : Color.primary.opacity(hovered == name ? 0.1 : 0.0001))
+            )
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { hovered = name } else if hovered == name { hovered = nil }
+            }
+            .onTapGesture {
+                change {
+                    $0.controlIcon = .symbol
+                    $0.customSymbol = name
+                }
+            }
+            .help(title)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 

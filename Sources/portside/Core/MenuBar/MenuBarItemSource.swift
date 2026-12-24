@@ -299,6 +299,7 @@ actor MenuBarSnapshotCache {
     private let sweep: @Sendable () -> MenuBarSnapshot
     private let freshFor: TimeInterval
     private var last: (snapshot: MenuBarSnapshot, at: Date)?
+    private var previous: MenuBarSnapshot?
     private var running: Task<MenuBarSnapshot, Never>?
 
     init(freshFor: TimeInterval = 30, sweep: @escaping @Sendable () -> MenuBarSnapshot) {
@@ -311,6 +312,13 @@ actor MenuBarSnapshotCache {
             refresh()
             return last.snapshot
         }
+        return await refresh().value
+    }
+
+    /// The last good sweep whatever its age, so the Portside Bar opens at once;
+    /// it then follows `refresh`. Waits only when there has never been one.
+    func latest() async -> MenuBarSnapshot {
+        if let previous { return previous }
         return await refresh().value
     }
 
@@ -331,6 +339,7 @@ actor MenuBarSnapshotCache {
 
     private func finish(_ value: MenuBarSnapshot) {
         last = (value, Date())
+        previous = value.access == .ready ? value : nil
         running = nil
     }
 

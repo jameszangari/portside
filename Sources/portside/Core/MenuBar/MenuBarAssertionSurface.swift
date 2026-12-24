@@ -237,7 +237,6 @@ final class MenuBarAssertionController {
 /// assigned to Hidden. Membership is read from the saved layout assignments.
 @MainActor
 final class AssertionShelfSurface: MenuBarShelfSurface {
-    /// How long a hidden app stays out after being opened from the panel.
     /// How long a brand-new app gets to put its icon on the bar.
     nonisolated static let newIconWait: Duration = .milliseconds(2500)
 
@@ -256,6 +255,13 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
     private let emptyClickToggles: () -> Bool
     private let dismissBar: () -> Void
     private let itemSnapshot: () async -> MenuBarSnapshot
+    /// A new sweep. The open bar updates in place if it found anything else.
+    private let freshSnapshot: (() async -> MenuBarSnapshot)?
+    /// Opened by a shortcut, so the bar takes the arrow keys.
+    var opensWithKeyboard: @MainActor () -> Bool = { false }
+    /// Icons were dragged into a new order in the bar: the apps of one row.
+    var saveBarOrder: @MainActor ([String], UUID?) -> Void = { _, _ in }
+    var openArrangeSettings: @MainActor () -> Void = {}
     private let warmItems: () -> Void
     private let itemsChanged: () -> Void
     /// Menus of the open bar's items, read as it opens so a click shows at once.
@@ -326,7 +332,8 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
         barLook: @escaping () -> MenuBarOverflowPanel.Look = { MenuBarOverflowPanel.Look() },
         emptyClickToggles: @escaping () -> Bool = { false },
         dismissBar: @escaping () -> Void = {},
-        itemSnapshot: @escaping () async -> MenuBarSnapshot = { await MenuBarSnapshotCache.live.snapshot() },
+        itemSnapshot: @escaping () async -> MenuBarSnapshot = { await MenuBarSnapshotCache.live.latest() },
+        freshSnapshot: (() async -> MenuBarSnapshot)? = nil,
         warmItems: @escaping () -> Void = {},
         itemsChanged: @escaping () -> Void = {},
         store: MenuBarArrangementStore = MenuBarArrangementStore(defaults: .standard),
@@ -355,6 +362,7 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
         self.emptyClickToggles = emptyClickToggles
         self.dismissBar = dismissBar
         self.itemSnapshot = itemSnapshot
+        self.freshSnapshot = freshSnapshot
         self.warmItems = warmItems
         self.itemsChanged = itemsChanged
         self.store = store
@@ -631,6 +639,9 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
         }
     }
 
+    var controlFrame: NSRect? { (base as? StatusItemShelfSurface)?.controlFrame }
+    func moveControlToLeftEnd() { (base as? StatusItemShelfSurface)?.moveControlToLeftEnd() }
+
     private func usesBar() -> Bool {
         switch presentation() {
         case .menuBar: return false
@@ -676,21 +687,16 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
         return emptyClickToggles() && LiveMenuBarEmptyAreaProbe().isClickableBar(point)
     }
 
-    /// Rows per named group, then the rest. Items never come from a section
-    /// that is meant to stay out. False when there was nothing to show.
-    @discardableResult
-    private func showPanel(only group: UUID?, sections: Set<MenuBarSection>, anchor: NSRect?, placement: MenuBarBarPlacement = MenuBarBarPlacement(), bar: Bool = false) async -> Bool {
+    /// Rows per named group, then the rest, in the saved order. Items never
+    /// come from a section that is meant to stay out.
+    private func barRows(only group: UUID?, sections: Set<MenuBarSection>, snapshot: MenuBarSnapshot) -> [MenuBarOverflowPanel.Row] {
         let selected = hidesByMembership ? assignments() : assignments().merging(legacyAssignments) { _, actual in actual }
         var eligible = hidesByMembership
             ? MenuBarAssertionPlan.hiddenBundles(assignments: selected, sections: sections)
             : Set(selected.filter { sections.contains($0.value) }.keys.map(MenuBarLayoutService.bundle(of:)))
-        let groups = store.groups
-        let snapshot = await itemSnapshot()
-        guard !Task.isCancelled else { return false }
-        cancelMenuReads()
         var byBundle: [String: [MenuBarOverflowPanel.Entry]] = [:]
         for item in snapshot.items {
-            // The sweep can be a few seconds old.
+            // The sweep can be older than the last quit.
             guard let bundle = item.ownerBundleID?.lowercased(), NSRunningApplication(processIdentifier: item.pid) != nil else { continue }
             if !hidesByMembership, !sections.contains(selected[item.id] ?? .visible) { continue }
             let entry = MenuBarOverflowPanel.Entry(
@@ -700,22 +706,78 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
             byBundle[bundle, default: []].append(entry)
         }
         if !hidesByMembership, sections.contains(.visible) { eligible.formUnion(byBundle.keys) }
-        let rows = MenuBarBarPlan.rows(groups: groups, only: group, eligible: eligible, byBundle: byBundle)
+        let saved = store.order
+        let order = [MenuBarSection.alwaysHidden, .hidden, .visible].flatMap { saved[$0] ?? [] }
+        return MenuBarBarPlan.rows(groups: store.groups, only: group, eligible: eligible, byBundle: byBundle, order: order)
+    }
+
+    /// False when there was nothing to show.
+    @discardableResult
+    private func showPanel(only group: UUID?, sections: Set<MenuBarSection>, anchor: NSRect?, placement: MenuBarBarPlacement = MenuBarBarPlacement(), bar: Bool = false) async -> Bool {
+        let snapshot = await itemSnapshot()
+        guard !Task.isCancelled else { return false }
+        var rows = barRows(only: group, sections: sections, snapshot: snapshot)
+        if rows.isEmpty, let freshSnapshot {
+            rows = barRows(only: group, sections: sections, snapshot: await freshSnapshot())
+            guard !Task.isCancelled else { return false }
+        }
         guard !rows.isEmpty else { return false }
+        shownRows = { [weak self] snapshot in self?.barRows(only: group, sections: sections, snapshot: snapshot) ?? [] }
+        // A double-click adds Always Hidden to the bar the first click opened.
+        if bar, panel.isShown, showsBar {
+            panel.update(rows)
+            prepareMenus(rows)
+            return true
+        }
+        showsBar = bar
+        cancelMenuReads()
+        let reorder: @MainActor ([String], UUID?) -> Void = { [weak self] bundles, group in self?.saveBarOrder(bundles, group) }
         let ignores: @MainActor (NSPoint) -> Bool = { [weak self] point in bar && (self?.clickWillToggle(point) ?? false) }
         let dismissed: @MainActor () -> Void = { [weak self] in if bar { self?.barDismissed() } }
         panel.show(
-            rows, at: placement, look: barLook(), below: anchor, ignoresOutsideClick: ignores, onDismiss: dismissed,
+            rows, at: placement, look: barLook(), below: anchor, takesKeyboard: bar && opensWithKeyboard(),
+            ignoresOutsideClick: ignores, onDismiss: dismissed,
+            onReorder: hidesByMembership ? reorder : nil,
             onSecondary: { [weak self] entry, view in self?.showItemOptions(entry, from: view) },
             onOpen: { [weak self] entry, view in self?.open(entry, from: view) }
         )
-        for entry in rows.flatMap(\.entries) where !entry.menuBarOnly { _ = menuRead(entry.item) }
+        prepareMenus(rows)
+        if let freshSnapshot {
+            refreshTask = Task { [weak self] in
+                let fresh = await freshSnapshot()
+                guard !Task.isCancelled else { return }
+                self?.updatePanel(fresh)
+            }
+        }
         return true
+    }
+
+    /// The open bar's rows for a snapshot, so it can change without reopening.
+    private var shownRows: ((MenuBarSnapshot) -> [MenuBarOverflowPanel.Row])?
+    private var refreshTask: Task<Void, Never>?
+    /// The panel is the bar, not one group.
+    private var showsBar = false
+
+    private func updatePanel(_ snapshot: MenuBarSnapshot) {
+        guard panel.isShown, let rows = shownRows?(snapshot) else { return }
+        if rows.isEmpty {
+            panel.dismiss()
+        } else {
+            panel.update(rows)
+            prepareMenus(rows)
+        }
+    }
+
+    private func prepareMenus(_ rows: [MenuBarOverflowPanel.Row]) {
+        for entry in rows.flatMap(\.entries) where !entry.menuBarOnly { _ = menuRead(entry.item) }
     }
 
     private func closePanel() {
         panelTask?.cancel()
         panelTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        shownRows = nil
         panel.close()
         cancelMenuReads()
     }
@@ -739,13 +801,19 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
         guard !store.opensOnlyFromMenuBar(entry.bundle) else { return }
         let item = entry.item
         let read = menuRead(item)
+        panel.setOpening(entry.id)
         Task { [weak self] in
             let rows = await read.value
             guard let self, self.panel.isShown else { return }
+            defer { self.panel.setOpening(nil) }
             if rows.isEmpty {
                 await self.openWindow(entry, from: view)
             } else {
-                self.panel.popUp(MenuBarMirrorMenu.make(rows), from: view)
+                // A choice was made, so the bar is done, like a menu bar menu.
+                if self.panel.popUp(MenuBarMirrorMenu.make(rows), from: view) {
+                    self.panel.dismiss()
+                    return
+                }
                 // A row may have changed the menu, so read it again for the next click.
                 guard self.panel.isShown, self.menuReads[item.id] == read else { return }
                 self.menuReads[item.id] = nil
@@ -779,9 +847,10 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let app = NSRunningApplication(processIdentifier: entry.item.pid)
-        menu.addItem(MenuBarMirrorMenu.item("Open \(entry.item.ownerName)", enabled: app?.bundleURL != nil) {
+        menu.addItem(MenuBarMirrorMenu.item("Open \(entry.item.ownerName)", enabled: app?.bundleURL != nil) { [weak self] in
             guard let url = app?.bundleURL else { return }
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            MainActor.assumeIsolated { self?.panel.dismiss() }
         })
         menu.addItem(.separator())
         let current = assignments().first { MenuBarLayoutService.bundle(of: $0.key) == entry.bundle }?.value ?? .visible
@@ -789,18 +858,34 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
             let item = MenuBarMirrorMenu.item("Move to \(section.title)") { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    if self.hidesByMembership {
-                        self.assign(entry.bundle, section)
-                    } else {
+                    guard self.hidesByMembership else {
                         self.moveLegacyItem(entry.item.id, section)
+                        self.panel.dismiss()
+                        return
                     }
-                    self.panel.close()
-                    self.barDismissed()
+                    self.assign(entry.bundle, section)
+                    self.refresh()
+                    // The bar stays, so several icons can be sorted in a row.
+                    Task { [weak self] in
+                        guard let self else { return }
+                        self.updatePanel(await self.itemSnapshot())
+                    }
                 }
             }
             item.state = section == current ? .on : .off
             menu.addItem(item)
         }
+        menu.addItem(.separator())
+        menu.addItem(MenuBarMirrorMenu.item("Arrange Icons…") { [weak self] in
+            MainActor.assumeIsolated {
+                self?.panel.dismiss()
+                self?.openArrangeSettings()
+            }
+        })
+        menu.addItem(MenuBarMirrorMenu.item("Quit \(entry.item.ownerName)", enabled: app != nil && !entry.item.isSystemHost) { [weak self] in
+            app?.terminate()
+            MainActor.assumeIsolated { self?.panel.dismiss() }
+        })
         panel.popUp(menu, from: view)
     }
 
@@ -913,17 +998,17 @@ enum MenuBarNewItems {
 
 /// The rows of the Portside Bar. Pure.
 enum MenuBarBarPlan {
-    static func rows(groups: [MenuBarGroup], only: UUID?, eligible: Set<String>, byBundle: [String: [MenuBarOverflowPanel.Entry]]) -> [MenuBarOverflowPanel.Row] {
+    static func rows(groups: [MenuBarGroup], only: UUID?, eligible: Set<String>, byBundle: [String: [MenuBarOverflowPanel.Entry]], order: [String] = []) -> [MenuBarOverflowPanel.Row] {
         var used = Set<String>()
         var rows: [MenuBarOverflowPanel.Row] = []
         for group in groups where only == nil || group.id == only {
             let bundles = group.bundles.filter { eligible.contains($0) }
             used.formUnion(bundles)
             let entries = bundles.flatMap { byBundle[$0] ?? [] }
-            if !entries.isEmpty { rows.append(.init(title: group.name, entries: entries)) }
+            if !entries.isEmpty { rows.append(.init(title: group.name, group: group.id, entries: entries)) }
         }
         if only == nil {
-            let rest = eligible.subtracting(used).sorted().flatMap { byBundle[$0] ?? [] }
+            let rest = MenuBarSavedOrder.sorted(eligible.subtracting(used).sorted(), saved: order).flatMap { byBundle[$0] ?? [] }
             if !rest.isEmpty { rows.append(.init(title: rows.isEmpty ? nil : "Other", entries: rest)) }
         }
         return rows
@@ -944,6 +1029,9 @@ enum MenuBarDrawnOwners {
         let frame: CGRect
         /// Apple's own "more items" chevron: owned by the agent, no identifier.
         let isOverflowControl: Bool
+        /// Apple's own items only: `com.apple.menuextra.wifi` and its spoken name.
+        var identifier: String?
+        var title: String?
     }
 
     nonisolated static func readNow() -> Set<pid_t>? {
@@ -1005,6 +1093,7 @@ enum MenuBarDrawnOwners {
                 // this runs for every item, every 1.5 s with the pill shape.
                 let known = attributes(child, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXIdentifierAttribute])
                 var identifier = known[3] as? String
+                var title: String?
                 var next = (known[2] as? [AXUIElement])?.first
                 var element = child
                 var owner = agentPID
@@ -1017,12 +1106,14 @@ enum MenuBarDrawnOwners {
                     guard let inner = next else { break }
                     element = inner
                     guard AXUIElementGetPid(inner, &pid) == .success, pid == agentPID else { continue }
-                    let deeper = attributes(inner, [kAXChildrenAttribute, kAXIdentifierAttribute])
+                    let deeper = attributes(inner, [kAXChildrenAttribute, kAXIdentifierAttribute, kAXDescriptionAttribute])
+                    title = deeper[2] as? String
                     next = (deeper[0] as? [AXUIElement])?.first
                     identifier = (deeper[1] as? String) ?? (known[3] as? String)
                 }
                 return Item(pid: owner, frame: frame(position: known[0], size: known[1]) ?? .zero,
-                            isOverflowControl: owner == agentPID && (identifier ?? "").isEmpty)
+                            isOverflowControl: owner == agentPID && (identifier ?? "").isEmpty,
+                            identifier: owner == agentPID ? identifier : nil, title: owner == agentPID ? title : nil)
             }
         }
     }

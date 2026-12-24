@@ -105,7 +105,7 @@ Also: drop files on the notch to hold them (with an AirDrop card), hotkeys to op
 | | macOS 26 | macOS 27 (install in `/Applications`) |
 | --- | --- | --- |
 | Hide items | Everything left of a divider | Per app, with Visible, Hidden and Always Hidden |
-| Portside Bar | Yes | Yes: open hidden items without revealing them |
+| Portside Bar | Yes | Yes: open hidden items without revealing them, drag to reorder, or use the keyboard |
 | Groups, saved order, profiles | Groups | Yes |
 | Reveal | Click | Click, scroll, hover or shortcut |
 

@@ -21,8 +21,28 @@ final class LaunchAtLogin: ObservableObject {
     /// user to allow it in System Settings.
     var isOn: Bool { status == .enabled || status == .requiresApproval }
 
-    func refresh() {
+    /// Counts reads, so a slow background one cannot undo a newer answer.
+    private var reads = 0
+
+    /// The system's answer can take tens of milliseconds, which is too long
+    /// to hold up a window that is opening.
+    func refreshInBackground() {
         guard isAvailable else { return }
+        reads += 1
+        let read = reads
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let status = SMAppService.mainApp.status
+            DispatchQueue.main.async {
+                guard let self, self.reads == read else { return }
+                if self.status != status { self.status = status }
+                Self.logger.info("status: \(Self.describe(status), privacy: .public)")
+            }
+        }
+    }
+
+    private func refresh() {
+        guard isAvailable else { return }
+        reads += 1
         status = SMAppService.mainApp.status
         Self.logger.info("status: \(Self.describe(self.status), privacy: .public)")
     }
