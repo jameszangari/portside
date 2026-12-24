@@ -1,13 +1,22 @@
 import AppKit
 import SwiftUI
 
-/// The moving ship, wheel and boxes of `ThinkingLoader` as Core Animation
-/// layers. The window server plays the loops, so a working agent costs
-/// Portside nothing per frame; the Canvas they replace redrew the Top Notch
-/// 24 times a second on the main thread. The shapes and timing match the
-/// Canvas drawing, which still draws the paused picture.
+/// Small pictures that loop for as long as something runs.
+enum LoopingArt: Equatable {
+    case loader(ThinkingLoader.Style)
+    /// The notch's music bars.
+    case bars
+    /// The Agents widget's arc, one turn a second.
+    case ring(lineWidth: CGFloat)
+}
+
+/// `LoopingArt` as Core Animation layers. The window server plays the loops,
+/// so they cost Portside nothing per frame. A SwiftUI timeline redraws the
+/// whole window around it on the main thread instead: the ship cost the Top
+/// Notch about 12% of a core, the dots and ring a visible dock about 8%.
+/// The still pictures (paused, Reduce Motion) are drawn in SwiftUI.
 struct ThinkingLoaderLayers: NSViewRepresentable {
-    let style: ThinkingLoader.Style
+    let art: LoopingArt
     let size: CGSize
     let color: Color
     let frameRate: Double
@@ -15,7 +24,7 @@ struct ThinkingLoaderLayers: NSViewRepresentable {
     func makeNSView(context: Context) -> ThinkingLoaderLayerView { ThinkingLoaderLayerView() }
 
     func updateNSView(_ view: ThinkingLoaderLayerView, context: Context) {
-        view.show(.init(style: style, size: size, color: NSColor(color), frameRate: Float(frameRate)))
+        view.show(.init(art: art, size: size, color: NSColor(color), frameRate: Float(frameRate)))
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: ThinkingLoaderLayerView, context: Context) -> CGSize? { size }
@@ -23,7 +32,7 @@ struct ThinkingLoaderLayers: NSViewRepresentable {
 
 final class ThinkingLoaderLayerView: NSView {
     struct Content: Equatable {
-        let style: ThinkingLoader.Style
+        let art: LoopingArt
         let size: CGSize
         let color: NSColor
         let frameRate: Float
@@ -79,11 +88,13 @@ final class ThinkingLoaderLayerView: NSView {
         root.sublayers?.forEach { $0.removeFromSuperlayer() }
         guard let content, content.size.width >= 4, content.size.height >= 4 else { return }
         root.frame = CGRect(origin: .zero, size: content.size)
-        switch content.style {
-        case .ship: buildShip(content)
-        case .wheel: buildWheel(content)
-        case .snakeBoxes: buildBoxes(content)
-        case .dots: break
+        switch content.art {
+        case .loader(.ship): buildShip(content)
+        case .loader(.wheel): buildWheel(content)
+        case .loader(.snakeBoxes): buildBoxes(content)
+        case .loader(.dots): buildDots(content)
+        case .bars: buildBars(content)
+        case .ring(let lineWidth): buildRing(content, lineWidth: lineWidth)
         }
     }
 
@@ -101,6 +112,10 @@ final class ThinkingLoaderLayerView: NSView {
         return layer
     }
 
+    /// Seconds for one wave to pass. The boat dips once a wave and rocks 11
+    /// degrees each way over two: at 16 pt, less does not read as moving.
+    private static let swell = 1.3
+
     private func buildShip(_ content: Content) {
         let w = content.size.width, h = content.size.height, u = h
         // One wave length longer than the frame, so sliding by one loops.
@@ -109,11 +124,11 @@ final class ThinkingLoaderLayerView: NSView {
         let steps = 64
         for step in 0...steps {
             let x = Double(step) / Double(steps) * (w + wave)
-            let point = CGPoint(x: x, y: (0.88 + 0.035 * sin(2 * .pi * x / wave)) * h)
+            let point = CGPoint(x: x, y: (0.88 + 0.055 * sin(2 * .pi * x / wave)) * h)
             if step == 0 { water.move(to: point) } else { water.addLine(to: point) }
         }
         let waves = shape(water, stroke: content.color.withAlphaComponent(content.color.alphaComponent * 0.6), lineWidth: max(1, h * 0.07))
-        add(to: waves, "transform.translation.x", duration: 2.5, steps: 1) { -wave * $0 / 2.5 }
+        add(to: waves, "transform.translation.x", duration: Self.swell, steps: 1) { -wave * $0 / Self.swell }
         root.addSublayer(waves)
 
         // The boat turns about its middle, about halfway up the sails.
@@ -125,9 +140,9 @@ final class ThinkingLoaderLayerView: NSView {
             part.position = CGPoint(x: 0, y: 0.36 * u)
             boat.addSublayer(part)
         }
-        add(to: boat, "transform.rotation.z", duration: 6, steps: 36) { -3 * cos(2 * .pi * $0 / 6) * .pi / 180 }
+        add(to: boat, "transform.rotation.z", duration: Self.swell * 2, steps: 36) { -11 * cos(.pi * $0 / Self.swell) * .pi / 180 }
         let rest = boat.position.y
-        add(to: boat, "position.y", duration: 3, steps: 24) { rest + 0.016 * (1 - cos(2 * .pi * $0 / 3)) / 2 * h }
+        add(to: boat, "position.y", duration: Self.swell, steps: 24) { rest + 0.07 * (1 - cos(2 * .pi * $0 / Self.swell)) / 2 * h }
         root.addSublayer(boat)
     }
 
@@ -196,6 +211,52 @@ final class ThinkingLoaderLayerView: NSView {
             loop(blink, on: box, duration: 0.11 * Double(count))
             root.addSublayer(box)
         }
+    }
+
+    /// Three dots pulsing in turn, placed as `ThinkingLoader.dots` does.
+    private func buildDots(_ content: Content) {
+        let size = content.size
+        let side = size.width / 4.2, step = (size.width - side) / 2
+        let period = 2 * Double.pi / 6
+        for i in 0..<3 {
+            let dot = shape(CGPath(ellipseIn: CGRect(x: -side / 2, y: -side / 2, width: side, height: side), transform: nil), fill: content.color)
+            dot.position = CGPoint(x: CGFloat(i) * step + side / 2, y: size.height / 2)
+            func pulse(_ t: Double) -> Double { 0.5 + 0.5 * sin(t * 6 - Double(i) * 0.9) }
+            add(to: dot, "transform.scale", duration: period, steps: 16) { 0.7 + 0.3 * pulse($0) }
+            add(to: dot, "opacity", duration: period, steps: 16) { 0.4 + 0.6 * pulse($0) }
+            root.addSublayer(dot)
+        }
+    }
+
+    private func buildBars(_ content: Content) {
+        let height = content.size.height
+        for i in 0..<NotchAudioBars.count {
+            let bar = CALayer()
+            bar.backgroundColor = content.color.cgColor
+            bar.cornerRadius = 0.8
+            bar.anchorPoint = CGPoint(x: 0.5, y: 1)
+            bar.bounds = CGRect(x: 0, y: 0, width: NotchAudioBars.width, height: height)
+            bar.position = CGPoint(x: (NotchAudioBars.width + NotchAudioBars.gap) * CGFloat(i) + NotchAudioBars.width / 2, y: height)
+            let speed = 4.0 + Double(i) * 0.85
+            add(to: bar, "bounds.size.height", duration: .pi / speed, steps: 16) {
+                max(2, height * (0.28 + 0.72 * abs(sin($0 * speed + Double(i) * 0.9))))
+            }
+            root.addSublayer(bar)
+        }
+    }
+
+    private func buildRing(_ content: Content, lineWidth: CGFloat) {
+        let radius = (min(content.size.width, content.size.height) - lineWidth) / 2
+        let track = shape(CGPath(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2), transform: nil),
+                          stroke: content.color.withAlphaComponent(content.color.alphaComponent * 0.2), lineWidth: lineWidth)
+        let path = CGMutablePath()
+        path.addArc(center: .zero, radius: radius, startAngle: 0, endAngle: 0.28 * 2 * .pi, clockwise: false)
+        let arc = shape(path, stroke: content.color, lineWidth: lineWidth)
+        for layer in [track, arc] {
+            layer.position = CGPoint(x: content.size.width / 2, y: content.size.height / 2)
+            root.addSublayer(layer)
+        }
+        add(to: arc, "transform.rotation.z", duration: 1, steps: 4) { 2 * .pi * $0 }
     }
 
     // MARK: - Loops

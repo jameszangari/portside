@@ -514,7 +514,7 @@ private struct AgentBadge: View {
             .frame(width: side, height: side)
             .overlay {
                 if running > 0 {
-                    SpinningRing(color: provider.color, lineWidth: line)
+                    SpinningRing(color: provider.color, lineWidth: line, side: side)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -537,27 +537,27 @@ private struct AgentBadge: View {
     }
 }
 
-/// A short arc circling the icon, one turn a second. A timeline capped at
-/// 30 fps, not a repeating animation: SwiftUI runs those on the main thread
-/// at the display's rate, redrawing the dock up to 120 times a second while
-/// an agent works. Static under Reduce Motion.
+/// A short arc circling the icon, one turn a second. Static under Reduce
+/// Motion.
 private struct SpinningRing: View {
     let color: Color
     let lineWidth: CGFloat
+    let side: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            Circle().stroke(color.opacity(0.2), lineWidth: lineWidth)
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-                let turn = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+        if reduceMotion {
+            ZStack {
+                Circle().stroke(color.opacity(0.2), lineWidth: lineWidth)
                 Circle()
                     .trim(from: 0, to: 0.28)
                     .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                    .rotationEffect(.degrees(360 * turn))
             }
+            .padding(lineWidth / 2)
+        } else {
+            ThinkingLoaderLayers(art: .ring(lineWidth: lineWidth), size: CGSize(width: side, height: side), color: color, frameRate: 30)
+                .frame(width: side, height: side)
         }
-        .padding(lineWidth / 2)
     }
 }
 

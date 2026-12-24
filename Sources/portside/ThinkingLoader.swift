@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Compact "thinking" indicators for the Top Notch and dock Working chip.
 ///
-/// `ship` (the default) is Portside's sailboat rocking gently over sliding
+/// `ship` (the default) is Portside's sailboat rocking over rolling
 /// waves, and `wheel` a ship's wheel turning a half turn and resting; both
 /// in one color so they take the accent or provider tint.
 /// `snakeBoxes` is a 2x3 grid with one empty cell that walks the loop
@@ -33,7 +33,7 @@ struct ThinkingLoader: View {
     var size: CGFloat = 14
     var color: Color = .white
     /// Frames a second. The dock chip asks for fewer: an 11 pt chip looks
-    /// the same at 12, and every frame redraws the dock.
+    /// the same at 12.
     var frameRate: Double = 24
 
     private var frameSize: CGSize {
@@ -47,14 +47,11 @@ struct ThinkingLoader: View {
 
     var body: some View {
         Group {
-            if style == .dots {
-                TimelineView(.animation(minimumInterval: 1.0 / frameRate, paused: paused)) { context in
-                    // Plain shapes, not a Canvas: a Canvas draws into its own
-                    // layer, which the main thread waits on the GPU to finish
-                    // every frame. The dots are simple enough not to need it.
-                    Self.dots(size: frameSize, t: paused ? nil : context.date.timeIntervalSinceReferenceDate, color: color)
-                }
-            } else if paused {
+            if !paused {
+                ThinkingLoaderLayers(art: .loader(style), size: frameSize, color: color, frameRate: frameRate)
+            } else if style == .dots {
+                Self.dots(size: frameSize, color: color)
+            } else {
                 Canvas { gc, canvasSize in
                     switch style {
                     case .ship: Self.drawShip(gc, size: canvasSize, color: color)
@@ -63,8 +60,6 @@ struct ThinkingLoader: View {
                     case .dots: break
                     }
                 }
-            } else {
-                ThinkingLoaderLayers(style: style, size: frameSize, color: color, frameRate: frameRate)
             }
         }
         .frame(width: frameSize.width, height: frameSize.height)
@@ -85,10 +80,9 @@ struct ThinkingLoader: View {
     // The still pictures. `ThinkingLoaderLayers` has the moving ones: keep
     // the shapes the same in both.
 
-    /// The sailboat, after LottieFiles' "Ship" (the maintainer's
-    /// reference; its keyframes, not its art): the boat tilts 3 degrees
-    /// each way about its middle over 6 s and dips 1.6% of the frame every
-    /// 3 s, both eased, while one continuous wave rolls left under it. The brand's two sails (a straight jib and a rounded
+    /// The sailboat, after LottieFiles' "Ship" (the maintainer's reference;
+    /// not its art): the boat rocks and dips while one continuous wave rolls
+    /// left under it. The brand's two sails (a straight jib and a rounded
     /// main) over a hull. Paused, it sits level over still waves.
     private static func drawShip(_ gc: GraphicsContext, size: CGSize, color: Color) {
         let w = size.width, h = size.height
@@ -123,15 +117,15 @@ struct ThinkingLoader: View {
         boat.fill(main, with: .color(color.opacity(0.85)))
     }
 
-    /// One continuous wave across the frame, rolling left at about 0.4 of
-    /// the frame width per second (the reference's pace). Still when paused.
+    /// One continuous wave across the frame. Still: the moving one is in
+    /// `ThinkingLoaderLayers`.
     private static func drawWaves(_ gc: GraphicsContext, size: CGSize, color: Color) {
         let w = size.width, h = size.height
         var water = Path()
         let steps = 32
         for step in 0...steps {
             let x = Double(step) / Double(steps)
-            let point = CGPoint(x: x * w, y: (0.88 + 0.035 * sin(2 * .pi * x * 1.5)) * h)
+            let point = CGPoint(x: x * w, y: (0.88 + 0.055 * sin(2 * .pi * x * 1.5)) * h)
             if step == 0 { water.move(to: point) } else { water.addLine(to: point) }
         }
         gc.stroke(water, with: .color(color.opacity(0.6)),
@@ -191,45 +185,43 @@ struct ThinkingLoader: View {
         }
     }
 
-    /// Three dots pulsing in turn, like a typing indicator.
-    private static func dots(size: CGSize, t: Double?, color: Color) -> some View {
+    /// Three dots in a row, as views.
+    private static func dots(size: CGSize, color: Color) -> some View {
         let dot = size.width / 4.2
-        let step = (size.width - dot) / 2
-        return ZStack(alignment: .topLeading) {
-            ForEach(0..<3, id: \.self) { i in
-                let pulse = t.map { 0.5 + 0.5 * sin($0 * 6 - Double(i) * 0.9) } ?? 1
-                let side = dot * (0.7 + 0.3 * pulse)
-                Circle()
-                    .fill(color.opacity(0.4 + 0.6 * pulse))
-                    .frame(width: side, height: side)
-                    .offset(x: CGFloat(i) * step + (dot - side) / 2, y: (size.height - side) / 2)
-            }
+        return HStack(spacing: (size.width - dot) / 2 - dot) {
+            ForEach(0..<3, id: \.self) { _ in Circle().fill(color).frame(width: dot, height: dot) }
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .frame(width: size.width, height: size.height)
     }
 }
 
 /// Compact bouncing bars for the Top Notch while Spotify or Music is
 /// playing (Bartender-style). Hidden by the caller when nothing is playing.
 struct NotchAudioBars: View {
+    static let count = 4
+    static let width: CGFloat = 2.2
+    static let gap: CGFloat = 1.5
+
     var paused = false
     var color: Color = .white
     var height: CGFloat = 12
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: paused)) { context in
-            let t = paused ? 0.0 : context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .bottom, spacing: 1.5) {
-                ForEach(0..<4, id: \.self) { i in
-                    let phase = paused
-                        ? [0.45, 0.7, 0.55, 0.85][i]
-                        : 0.28 + 0.72 * abs(sin(t * (4.0 + Double(i) * 0.85) + Double(i) * 0.9))
-                    RoundedRectangle(cornerRadius: 0.8, style: .continuous)
-                        .fill(color)
-                        .frame(width: 2.2, height: max(2, height * phase))
+        Group {
+            if paused {
+                HStack(alignment: .bottom, spacing: Self.gap) {
+                    ForEach(0..<Self.count, id: \.self) { i in
+                        RoundedRectangle(cornerRadius: 0.8, style: .continuous)
+                            .fill(color)
+                            .frame(width: Self.width, height: max(2, height * [0.45, 0.7, 0.55, 0.85][i]))
+                    }
                 }
+                .frame(height: height, alignment: .bottom)
+            } else {
+                let width = Self.width * CGFloat(Self.count) + Self.gap * CGFloat(Self.count - 1)
+                ThinkingLoaderLayers(art: .bars, size: CGSize(width: width, height: height), color: color, frameRate: 20)
+                    .frame(width: width, height: height)
             }
-            .frame(height: height, alignment: .bottom)
         }
         .accessibilityHidden(true)
     }
