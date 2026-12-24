@@ -2,6 +2,11 @@
 
 Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and the backlog. The long dated build log that used to live here was removed for the public release; it is in the git history.
 
+## GitHub checks run by hand only (2026-12-24)
+
+- [x] `build.yml` no longer runs on pull requests or pushes to `nightly` (maintainer request: too slow). It stays available by hand. Tests and the release build run locally before a merge.
+- Known gap: nothing launches the app on macOS 26 unless that workflow is started. `testLegacyBarWaitsForCaptureAndKeepsSectionsAfterClosing` waits a fixed time and failed once on GitHub's slower runner; it passes locally.
+
 ## Steam opened its folder in Finder (2026-12-24)
 
 - [x] Clicking Steam while it was running opened a Finder window (maintainer report). Steam runs from `Steam.AppBundle/Steam`, a folder with no `.app` ending, and Launch Services shows such a folder in Finder. `AppLauncher.launchURL` now opens the installed app with the same id instead, which brings the running one forward. The App Switcher, Relaunch, Restart App, agent focus and the menu bar's Open item share it.
