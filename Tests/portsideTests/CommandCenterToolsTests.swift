@@ -190,7 +190,10 @@ final class CommandCenterToolsTests: XCTestCase {
     }
 
     func testEveryCommandThatLosesWorkAsksFirst() {
-        let commands = Dictionary(uniqueKeysWithValues: SystemCommands.commands(.live).map { ($0.id.rawValue, $0) })
+        // A stand-in for the open apps: a CI machine has none, and then there is nothing to ask.
+        var actions = SystemActions.live
+        actions.apps = { [NSRunningApplication.current] }
+        let commands = Dictionary(uniqueKeysWithValues: SystemCommands.commands(actions).map { ($0.id.rawValue, $0) })
         for id in ["commandCenter.emptyTrash", "commandCenter.quitAllApps"] { XCTAssertNotNil(commands[id]?.confirmation(), id) }
         // macOS shows its own dialog for these: never the events that skip it.
         XCTAssertEqual(SystemActions.SessionRequest.restart.eventID, AEEventID(kAEShowRestartDialog))
