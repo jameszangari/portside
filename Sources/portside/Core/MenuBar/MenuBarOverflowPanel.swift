@@ -376,7 +376,7 @@ final class MenuBarOverflowPanel {
     private func showLabel(_ entry: Entry, _ view: NSView, wait: Bool) {
         guard let window = view.window, !Self.ownMenuIsUp else { return }
         let icon = window.convertToScreen(view.convert(view.bounds, to: nil))
-        label.show(MenuBarBarCaption.attributed(for: entry, dimmed: model.isDimmed(entry)), under: icon, bar: Self.shownFrame ?? window.frame, wait: wait)
+        label.show(MenuBarBarCaption.name(for: entry), detail: model.isDimmed(entry) ? MenuBarBarCaption.advice : nil, under: icon, bar: Self.shownFrame ?? window.frame, wait: wait)
     }
 
     private func dragged(_ entry: Entry, _ phase: MenuBarBarIconView.DragPhase) {
@@ -430,7 +430,8 @@ private final class MenuBarBarHost: NSHostingView<MenuBarOverflowContent> {
 #if DEBUG
 extension MenuBarOverflowPanel {
     /// Screenshots: `PORTSIDE_BAR_DEMO=1` shows the bar with the running apps'
-    /// icons, the third one hovered. Clicking them does nothing.
+    /// icons, the third one hovered, or with `=warning` the one that will not
+    /// open. Clicking them does nothing.
     static let demo = MenuBarOverflowPanel()
 
     func showDemo(look: Look) {
@@ -442,9 +443,10 @@ extension MenuBarOverflowPanel {
         }
         show([Row(title: nil, entries: Array(entries))], look: look, below: nil, onReorder: { _, _ in }) { _, _ in }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
-            guard entries.count > 2, let view = model.views[entries[2].id]?.view else { return }
+            let index = ProcessInfo.processInfo.environment["PORTSIDE_BAR_DEMO"] == "warning" ? 5 : 2
+            guard entries.count > index, let view = model.views[entries[index].id]?.view else { return }
             view.isLit = true
-            showLabel(entries[2], view, wait: false)
+            showLabel(entries[index], view, wait: false)
         }
     }
 }
@@ -454,40 +456,44 @@ extension MenuBarOverflowPanel {
     fileprivate static func barResized(to frame: NSRect) { if shownFrame != nil { shownFrame = frame } }
 }
 
+/// An icon's name, with a line under it when there is something to know.
+struct MenuBarBarBubble: View {
+    let name: String
+    let detail: String?
+
+    /// One line each, so the window always fits: wrapped text reports the
+    /// height of a single line here and gets cut off.
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.system(size: 11, weight: .medium))
+            if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, detail == nil ? 9 : 11)
+        .padding(.vertical, detail == nil ? 5 : 8)
+        .modifier(PortsideLabelSurface(cornerRadius: detail == nil ? 7 : 9))
+    }
+}
+
 /// The name under a hovered icon, in a window of its own so the bar itself
 /// never changes size.
 @MainActor
 private final class MenuBarBarLabel {
-    private struct Bubble: View {
-        let text: AttributedString
-
-        var body: some View {
-            Text(text)
-                .font(.system(size: 11, weight: .medium))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 260)
-                .fixedSize()
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .modifier(PortsideLabelSurface(cornerRadius: 7))
-        }
-    }
-
     private var panel: NSPanel?
     private var pending: Task<Void, Never>?
 
     /// The first label waits a moment; moving along the icons it follows at once.
-    func show(_ text: AttributedString, under icon: NSRect, bar: NSRect, wait: Bool) {
+    func show(_ name: String, detail: String?, under icon: NSRect, bar: NSRect, wait: Bool) {
         pending?.cancel()
         guard wait, panel == nil else {
-            place(text, under: icon, bar: bar)
+            place(name, detail: detail, under: icon, bar: bar)
             return
         }
         pending = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            self?.place(text, under: icon, bar: bar)
+            self?.place(name, detail: detail, under: icon, bar: bar)
         }
     }
 
@@ -505,8 +511,8 @@ private final class MenuBarBarLabel {
         }
     }
 
-    private func place(_ text: AttributedString, under icon: NSRect, bar: NSRect) {
-        let view = NSHostingView(rootView: Bubble(text: text))
+    private func place(_ name: String, detail: String?, under icon: NSRect, bar: NSRect) {
+        let view = NSHostingView(rootView: MenuBarBarBubble(name: name, detail: detail))
         let size = view.fittingSize
         let shown = panel ?? {
             let made = NSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
@@ -643,8 +649,8 @@ private struct MenuBarBarIcon: NSViewRepresentable {
     let onHover: (MenuBarOverflowPanel.Entry?, NSView) -> Void
     let onDrag: (MenuBarOverflowPanel.Entry, MenuBarBarIconView.DragPhase) -> Void
 
-    /// The icon with a small lock, so a disabled one reads as disabled
-    /// without being hard to recognize.
+    /// A faded icon with the layout editor's warning badge, so one that will
+    /// not open reads that way without being hard to recognize.
     private func image(size: CGFloat) -> NSImage? {
         guard let base = entry.icon ?? NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil) else { return nil }
         guard dimmed else {
@@ -652,14 +658,11 @@ private struct MenuBarBarIcon: NSViewRepresentable {
             plain?.size = NSSize(width: size, height: size)
             return plain
         }
-        let lock = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        let badge = NSImage(systemSymbolName: MenuBarWarningBadge.symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.black, .systemYellow]))
         return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            base.draw(in: rect)
-            let badge = NSRect(x: rect.maxX - 11, y: rect.minY - 1, width: 12, height: 12)
-            NSColor.black.withAlphaComponent(0.8).setFill()
-            NSBezierPath(ovalIn: badge).fill()
-            lock?.draw(in: badge.insetBy(dx: 2.5, dy: 2.5))
+            base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.55)
+            badge?.draw(in: NSRect(x: rect.maxX - 11, y: rect.minY, width: 11, height: 11))
             return true
         }
     }
@@ -690,7 +693,6 @@ private struct MenuBarBarIcon: NSViewRepresentable {
         if context.coordinator.key != key {
             context.coordinator.key = key
             button.image = image(size: iconSize)
-            button.alphaValue = dimmed ? 0.65 : 1
             button.setAccessibilityLabel(MenuBarBarCaption.text(for: entry, dimmed: dimmed))
         }
         button.isLit = lit
@@ -756,19 +758,12 @@ enum MenuBarBarCaption {
         return "\(owner) (\(title))"
     }
 
-    /// The name in medium weight, the reason after it in a quieter color.
-    static func attributed(for entry: MenuBarOverflowPanel.Entry, dimmed: Bool) -> AttributedString {
-        var result = AttributedString(name(for: entry))
-        result.font = .system(size: 11, weight: .medium)
-        guard dimmed else { return result }
-        var reason = AttributedString(" opens only from the menu bar. Keep it in Visible to use it.")
-        reason.foregroundColor = .secondary
-        result.append(reason)
-        return result
-    }
+    /// The short form, for the layout editor's key and names.
+    static let warning = "Won't open while hidden"
+    static let advice = "\(warning). Move it to Visible to use it."
 
     static func text(for entry: MenuBarOverflowPanel.Entry, dimmed: Bool) -> String {
-        dimmed ? "\(name(for: entry)) opens only from the menu bar" : name(for: entry)
+        dimmed ? "\(name(for: entry)). \(advice)" : name(for: entry)
     }
 }
 

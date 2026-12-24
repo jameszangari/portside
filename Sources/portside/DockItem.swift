@@ -165,17 +165,41 @@ final class IconCache: ObservableObject {
 
 /// Launch or activate an app, like clicking it in the native Dock.
 enum AppLauncher {
+    /// What to open to bring a running app forward: its own bundle, or the
+    /// installed app with its id when it runs from a folder that is not an
+    /// `.app`. Steam does (`Steam.AppBundle/Steam`), and Launch Services
+    /// opens such a folder in Finder. Nil when there is no app to open.
+    static func launchURL(for running: NSRunningApplication) -> URL? {
+        launchURL(bundleURL: running.bundleURL, bundleIdentifier: running.bundleIdentifier) {
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)
+        }
+    }
+
+    static func launchURL(bundleURL: URL?, bundleIdentifier: String?, installed: (String) -> URL?) -> URL? {
+        func isApp(_ url: URL) -> Bool { url.pathExtension.lowercased() == "app" }
+        if let bundleURL, isApp(bundleURL) { return bundleURL }
+        return bundleIdentifier.flatMap(installed).flatMap { isApp($0) ? $0 : nil }
+    }
+
     /// `completion` runs on the main queue with Launch Services' result.
     /// With `documents`, the app opens them (a file dropped on its tile).
     static func open(_ app: PinnedApp, running: NSRunningApplication?, documents: [URL] = [],
                      completion: ((NSRunningApplication?, Error?) -> Void)? = nil) {
-        let url = running?.bundleURL ?? app.url
+        let appURL = running.map { launchURL(for: $0) } ?? app.url
         let started = CACurrentMediaTime()
         let action = running == nil ? "launching" : "activating"
         let opening = documents.isEmpty ? "" : " to open \(documents.count) item(s)"
         itemLogger.info("\(action, privacy: .public) \(app.displayName, privacy: .public)\(opening, privacy: .public)")
 
         running?.unhide()
+        guard let url = appURL else {
+            // Running from something that is not an app, with none installed
+            // under its id: opening that path would show it in Finder.
+            itemLogger.info("no app to open for \(app.displayName, privacy: .public), activating it directly")
+            running?.activate()
+            if let completion { DispatchQueue.main.async { completion(running, nil) } }
+            return
+        }
         // openApplication goes through Launch Services, which may activate
         // another app even though Portside itself is never active. For a running
         // app it also sends the reopen event, so an app with no windows opens

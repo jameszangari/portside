@@ -438,7 +438,7 @@ final class MenuBarVisualizer {
         panel.ignoresMouseEvents = true
         panel.isExcludedFromWindowsMenu = true
         // Not in full-screen Spaces, where the menu bar is hidden.
-        panel.collectionBehavior = [.ignoresCycle, .stationary, .canJoinAllSpaces]
+        panel.collectionBehavior = MenuBarStyleOverlay.behavior(barInFullScreen: MenuBarStyleOverlay.showsBarInFullScreen)
         panel.contentView = MenuBarVisualizerLayerView(state: state, index: index)
         return panel
     }
@@ -602,7 +602,10 @@ final class MenuBarVisualizerLayerView: NSView {
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     private func updateLink() {
-        let running = state.shown && window != nil && !reduceMotion && state.settings.style != .off
+        // A full-screen app hides this bar, in a normal Space too.
+        let covered = index < state.frames.count && MenuBarShapeOutlines.shared.isCovered(state.frames[index])
+        if isHidden != covered { isHidden = covered }
+        let running = state.shown && window != nil && !covered && !reduceMotion && state.settings.style != .off
         if running, link == nil {
             let next = displayLink(target: self, selector: #selector(tick(_:)))
             next.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)

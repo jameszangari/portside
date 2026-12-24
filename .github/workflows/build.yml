@@ -1,10 +1,8 @@
 name: Build and test
 
+# By hand only (Actions > Build and test > Run workflow): checks run locally
+# before a merge, see CONTRIBUTING.md.
 on:
-  pull_request:
-    branches: [nightly, main]
-  push:
-    branches: [nightly]
   workflow_dispatch:
 
 concurrency:

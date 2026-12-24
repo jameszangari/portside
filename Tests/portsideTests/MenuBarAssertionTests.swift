@@ -461,37 +461,40 @@ final class MenuBarAssertionTests: XCTestCase {
         XCTAssertEqual(plan.systemItems, [0, 1, 3, 4, 5, 7, 8], "clock and wi-fi are left off the allow-list")
     }
 
-    func testPortsideHidesItselfOnlyWhenAssigned() {
+    func testPortsideIsNeverHidden() {
         let kept = MenuBarAssertionPlan.config(running: ["com.keep.app"], hidden: ["com.a.app"], portside: "com.james.portside")
         XCTAssertTrue(kept.bundleIdentifiers.contains("com.james.portside"))
-        let hidden = MenuBarAssertionPlan.config(running: ["com.keep.app", "com.james.portside"], hidden: ["com.james.portside"], portside: "com.james.portside")
-        XCTAssertFalse(hidden.bundleIdentifiers.contains("com.james.portside"), "your choice wins over the usual keep")
-        XCTAssertTrue(hidden.bundleIdentifiers.contains("com.keep.app"))
+        let asked = MenuBarAssertionPlan.config(running: ["com.keep.app"], hidden: ["com.james.portside"], portside: "com.james.portside")
+        XCTAssertTrue(asked.bundleIdentifiers.contains("com.james.portside"), "never hidden, whatever was saved")
     }
 
-    func testHidingPortsideOnPurposeIsNotUndone() async {
-        let bridge = FakeBridge()
-        let base = MenuBarShelfTests.FakeSurface()
-        let surface = AssertionShelfSurface(
-            base: base, bridge: bridge,
-            assignments: { ["com.james.portside:#0": .hidden] }, runningBundles: { ["com.james.portside", "com.keep.app"] },
-            portsideBundle: "com.james.portside", bundlePath: "/Applications/Portside.app",
-            drawnOwners: { [] },
-            launchDebounce: .milliseconds(20), activationTimeout: .milliseconds(150), verifyDelay: .milliseconds(30)
-        )
-        var reasons: [String] = []
-        surface.failureHandler = { reasons.append($0) }
-        surface.install()
-        surface.apply(hidden: true)
-        await settle(300)
-        XCTAssertEqual(bridge.live, 1, "Portside's own icon is missing because you hid it")
-        XCTAssertTrue(reasons.isEmpty)
-        XCTAssertFalse(bridge.handles.last?.config.bundleIdentifiers.contains("com.james.portside") ?? true)
-        surface.remove()
+    func testOrderPlannerPlacesAppleIconsAndAppsFiledUnderTheirProgram() {
+        let table: [String: Double] = ["module:NowPlaying": 210, "module:Sound": 188.5, "module:WiFi": 166, "status:CliffCapture::Item-0": 226.5]
+        XCTAssertEqual(MenuBarOrderPlanner.moduleKey("apple.wifi", table: table), "module:WiFi")
+        XCTAssertEqual(MenuBarOrderPlanner.moduleKey("com.apple.menuextra.sound", table: table), "module:Sound")
+        XCTAssertEqual(MenuBarOrderPlanner.moduleKey(MenuBarLayoutService.bundle(of: MenuBarSystemExtra.nowPlayingItem.id), table: table), "module:NowPlaying")
+        XCTAssertNil(MenuBarOrderPlanner.moduleKey("apple.battery", table: table), "macOS has saved no place for it")
+        XCTAssertNil(MenuBarOrderPlanner.moduleKey("com.a.app", table: table))
+        let changes = MenuBarOrderPlanner.changes(table: table, desired: ["module:WiFi", "module:Sound", "local.cliff"]) { $0 == "local.cliff" ? "cliffcapture" : nil }
+        XCTAssertEqual(changes, ["module:WiFi": 226.5, "status:CliffCapture::Item-0": 166])
+    }
+
+    @MainActor
+    func testOrderFileWithHalfPointPlacesIsRead() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("order-\(UUID().uuidString).plist")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let table: [String: Any] = ["status:a.a::Item-0": 347.5, "module:Clock": 0, "status:b.b::Item-0": 129]
+        try PropertyListSerialization.data(fromPropertyList: [MenuBarPositionTable.key: table], format: .binary, options: 0).write(to: file)
+        let grant = MenuBarFileGrant(fileURL: file, bookmarkKey: "test", title: "", message: "", defaults: UserDefaults(suiteName: "portside.order.\(UUID().uuidString)")!)
+        XCTAssertTrue(grant.isGranted)
+        XCTAssertEqual(MenuBarPositionTable(grant: grant).read(), ["status:a.a::Item-0": 347.5, "module:Clock": 0, "status:b.b::Item-0": 129])
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        grant.check()
+        XCTAssertFalse(grant.isGranted, "a file that does not open is not allowed")
     }
 
     func testOrderPlannerOnlyReshufflesExistingWeights() {
-        let table = ["status:a.a::Item-0": 300, "status:b.b::Item-0": 200, "status:c.c::x": 100, "module:Clock": 0]
+        let table: [String: Double] = ["status:a.a::Item-0": 300, "status:b.b::Item-0": 200, "status:c.c::x": 100, "module:Clock": 0]
         XCTAssertEqual(MenuBarOrderPlanner.bundle(ofKey: "status:A.a::Item-0"), "a.a")
         XCTAssertNil(MenuBarOrderPlanner.bundle(ofKey: "module:Clock"))
         let changes = MenuBarOrderPlanner.changes(table: table, desired: ["c.c", "a.a", "b.b"])
@@ -501,7 +504,7 @@ final class MenuBarAssertionTests: XCTestCase {
     }
 
     func testOrderPlannerKeepsAnAppsItemsTogetherAndIgnoresUnknowns() {
-        let table = ["status:a.a::one": 400, "status:a.a::two": 300, "status:b.b::Item-0": 200]
+        let table: [String: Double] = ["status:a.a::one": 400, "status:a.a::two": 300, "status:b.b::Item-0": 200]
         let changes = MenuBarOrderPlanner.changes(table: table, desired: ["b.b", "nothing.here", "a.a"])
         XCTAssertEqual(changes["status:b.b::Item-0"], 400)
         XCTAssertEqual(changes["status:a.a::one"], 300)
@@ -925,7 +928,7 @@ final class MenuBarAssertionTests: XCTestCase {
         XCTAssertEqual(MenuBarBarCaption.name(for: entry(owner: "Malwarebytes Agent", title: "")), "Malwarebytes Agent")
         XCTAssertEqual(MenuBarBarCaption.name(for: entry(owner: "Portside", title: "Search")), "Portside (Search)")
         XCTAssertEqual(MenuBarBarCaption.name(for: entry(owner: "Malwarebytes Agent", title: "statusBar.icon.main")), "Malwarebytes Agent", "an identifier is not a name")
-        XCTAssertEqual(MenuBarBarCaption.text(for: entry(owner: "PortKiller", title: ""), dimmed: true), "PortKiller opens only from the menu bar")
+        XCTAssertEqual(MenuBarBarCaption.text(for: entry(owner: "PortKiller", title: ""), dimmed: true), "PortKiller. Won't open while hidden. Move it to Visible to use it.")
         XCTAssertEqual(MenuBarBarCaption.text(for: entry(owner: "PortKiller", title: ""), dimmed: false), "PortKiller")
     }
 

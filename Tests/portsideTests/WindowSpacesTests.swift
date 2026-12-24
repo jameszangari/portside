@@ -20,3 +20,21 @@ final class WindowSpacesTests: XCTestCase {
         XCTAssertFalse(WindowSpaces.isOff(listed: [1], current: []))
     }
 }
+
+@MainActor
+final class WindowSpacesRejoinTests: XCTestCase {
+    func testRejoinLeavesAHealthyWindowAlone() {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 2, height: 2), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.alphaValue = 0
+        let behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+        panel.collectionBehavior = behavior
+        WindowSpaces.rejoin(panel, name: "test")
+        XCTAssertFalse(panel.isVisible, "a hidden window is never shown")
+        panel.orderFrontRegardless()
+        WindowSpaces.rejoin(panel, name: "test")
+        XCTAssertEqual(panel.collectionBehavior, behavior)
+        XCTAssertFalse(WindowSpaces.isOffCurrentSpace(panel.windowNumber))
+        panel.close()
+    }
+}

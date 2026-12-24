@@ -36,10 +36,12 @@ struct MenuBarArrangeGrid: Equatable {
     }
 }
 
-/// The three sections as bars, in one view so an icon can be dragged between
-/// them. The others make room as it moves; nothing is saved until release.
+/// Your menu bar and the two hidden sections under it, in one view so an icon
+/// can be dragged between them. The others make room as it moves, it settles
+/// into its place on release, and nothing is saved until then.
 struct MenuBarArrangeEditor: View {
     @ObservedObject var service: MenuBarLayoutService
+    let look: MenuBarLook
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     typealias Row = MenuBarLayoutService.Row
@@ -51,7 +53,15 @@ struct MenuBarArrangeEditor: View {
         var grab: CGSize
         var section: MenuBarSection
         var index: Int
+        /// Where it goes back to.
+        let home: MenuBarSection
+        let homeIndex: Int
         var isOutside = false
+        /// Why the section under the pointer will not take it.
+        var refusal: String?
+        /// Released, and on its way to its place.
+        var isLanding = false
+        let token = UUID()
     }
 
     private static let space = "menuBarArrange"
@@ -84,13 +94,23 @@ struct MenuBarArrangeEditor: View {
         MenuBarArrangeGrid(width: max((bars[section]?.width ?? 480) - Self.inset * 2, 40))
     }
 
+    /// Places taken before the first icon: Portside's own, which never moves.
+    private func lead(_ section: MenuBarSection) -> Int { section == .visible && service.controlStaysAtEnd ? 1 : 0 }
+
+    /// The middle of a place, in the editor's space.
+    private func center(_ index: Int, count: Int, in section: MenuBarSection) -> CGPoint? {
+        guard let bar = bars[section] else { return nil }
+        let lead = lead(section)
+        let center = grid(section).center(index + lead, count: count + lead)
+        return CGPoint(x: bar.minX + Self.inset + center.x, y: bar.minY + Self.inset + center.y)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             ForEach(MenuBarSection.allCases) { section in
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 6) {
                     header(section)
                     bar(section)
-                    notes(section)
                 }
             }
         }
@@ -107,13 +127,19 @@ struct MenuBarArrangeEditor: View {
 
     private func moved(_ value: DragGesture.Value) {
         guard !isIgnoring else { return }
+        // Picking up another icon while the last one settles.
+        if drag?.isLanding == true { drag = nil }
         if var next = drag {
             next.point = value.location
             let middle = CGPoint(x: value.location.x + next.grab.width, y: value.location.y + next.grab.height)
-            if let section = section(at: middle), let bar = bars[section] {
-                let count = saved(section).filter { $0.id != next.id }.count + 1
-                next.section = section
-                next.index = grid(section).index(at: CGPoint(x: middle.x - bar.minX - Self.inset, y: middle.y - bar.minY - Self.inset), count: count)
+            let target = section(at: middle)
+            next.refusal = target.flatMap { service.refusal(next.id, into: $0) }
+            if let target, next.refusal == nil, let bar = bars[target] {
+                let others = saved(target).filter { $0.id != next.id }
+                let lead = lead(target)
+                let place = grid(target).index(at: CGPoint(x: middle.x - bar.minX - Self.inset, y: middle.y - bar.minY - Self.inset), count: others.count + 1 + lead) - lead
+                next.section = target
+                next.index = min(max(place, 0), service.lastPlace(for: next.id, in: target, among: others))
                 next.isOutside = false
             } else {
                 next.isOutside = true
@@ -121,33 +147,40 @@ struct MenuBarArrangeEditor: View {
             drag = next
             return
         }
-        guard !service.isBusy, let (row, section, index) = icon(at: value.startLocation), row.canDrag, let bar = bars[section] else {
+        guard !service.isBusy, let (row, section, index) = icon(at: value.startLocation), let center = center(index, count: saved(section).count, in: section) else {
             isIgnoring = true
             return
         }
-        let center = grid(section).center(index, count: saved(section).count)
-        let grab = CGSize(width: bar.minX + Self.inset + center.x - value.startLocation.x, height: bar.minY + Self.inset + center.y - value.startLocation.y)
+        if let reason = row.blockedReason {
+            isIgnoring = true
+            service.explain(reason)
+            return
+        }
         hovered = nil
-        drag = Drag(id: row.id, point: value.location, grab: grab, section: section, index: index)
+        drag = Drag(
+            id: row.id, point: value.location, grab: CGSize(width: center.x - value.startLocation.x, height: center.y - value.startLocation.y),
+            section: section, index: index, home: section, homeIndex: index
+        )
     }
 
     private func dropped(_ value: DragGesture.Value) {
         isIgnoring = false
-        guard let drag else { return }
+        guard var drag, !drag.isLanding else { return }
+        if drag.isOutside {
+            if let reason = drag.refusal { service.explain(reason) }
+            (drag.section, drag.index, drag.isOutside) = (drag.home, drag.homeIndex, false)
+        }
+        self.drag = drag
         let order = shown(drag.section).map(\.id)
-        let unchanged = order == saved(drag.section).map(\.id)
-        guard !drag.isOutside, !unchanged else {
-            self.drag = nil
-            return
+        let changed = order != saved(drag.section).map(\.id)
+        drag.isLanding = true
+        if let place = center(drag.index, count: order.count, in: drag.section) { (drag.point, drag.grab) = (place, .zero) }
+        // The icon keeps its new place until it has settled, and by then the
+        // service lists the new order, so nothing springs back in between.
+        withAnimation(motion) { self.drag = drag } completion: {
+            if self.drag?.token == drag.token { self.drag = nil }
         }
-        // The service lists the new order before its first wait, so the icons
-        // never spring back in between.
-        Task {
-            let result = Task { await service.arrange(drag.id, into: drag.section, order: order) }
-            await Task.yield()
-            self.drag = nil
-            _ = await result.value
-        }
+        if changed { Task { await service.arrange(drag.id, into: drag.section, order: order) } }
     }
 
     /// The bar under a point, or the nearest one within reach.
@@ -162,34 +195,47 @@ struct MenuBarArrangeEditor: View {
     }
 
     private func icon(at point: CGPoint) -> (Row, MenuBarSection, Int)? {
-        guard let section = bars.first(where: { $0.value.contains(point) })?.key, let bar = bars[section] else { return nil }
-        let rows = saved(section), grid = grid(section)
+        guard let section = bars.first(where: { $0.value.contains(point) })?.key else { return nil }
+        let rows = saved(section)
         for (index, row) in rows.enumerated() {
-            let center = grid.center(index, count: rows.count)
-            let x = bar.minX + Self.inset + center.x, y = bar.minY + Self.inset + center.y
-            if abs(point.x - x) <= MenuBarArrangeGrid.step.width / 2, abs(point.y - y) <= MenuBarArrangeGrid.step.height / 2 { return (row, section, index) }
+            guard let center = center(index, count: rows.count, in: section) else { continue }
+            if abs(point.x - center.x) <= MenuBarArrangeGrid.step.width / 2, abs(point.y - center.y) <= MenuBarArrangeGrid.step.height / 2 { return (row, section, index) }
         }
         return nil
     }
 
     // MARK: Parts
 
+    /// Anything in Visible that wears the lock.
+    private var hasLocks: Bool {
+        lead(.visible) > 0 || saved(.visible).contains { service.limit(for: $0) != nil }
+    }
+
+    /// The icon being dragged cannot go to this section.
+    private func isClosed(_ section: MenuBarSection) -> Bool {
+        guard let drag, !drag.isLanding else { return false }
+        return service.refusal(drag.id, into: section) != nil
+    }
+
     private func subtitle(_ section: MenuBarSection) -> String {
         switch section {
-        case .visible: return service.hidesByMembership ? "Same order as your menu bar." : "Always in the menu bar."
-        case .hidden: return "Shown when you open the menu bar."
+        case .visible: return "Always in your menu bar"
+        case .hidden: return service.controlStaysAtEnd ? "Click Portside's icon to see these" : "Shown when you open the menu bar"
         case .alwaysHidden:
-            return service.hidesByMembership
-                ? "Shown only when you double-click the menu bar or Option-click its icon."
-                : "Option-click Portside's icon to show these. Resets when Portside quits."
+            return service.controlStaysAtEnd || !service.hidesByMembership ? "Option-click Portside's icon" : "Double-click the menu bar"
         }
     }
 
     private func header(_ section: MenuBarSection) -> some View {
-        HStack(spacing: 8) {
-            Label(section.title, systemImage: section.symbolName).font(.system(size: 12, weight: .semibold))
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(section.title).font(.system(size: 12, weight: .semibold))
             Text(subtitle(section)).helperStyle().lineLimit(1)
             Spacer()
+            if section == .visible, hasLocks {
+                key("Can't be hidden") { MenuBarLockBadge() }
+            } else if section != .visible, section == warned {
+                key(MenuBarBarCaption.warning) { MenuBarWarningBadge() }
+            }
             if section == .alwaysHidden, !service.hidesByMembership {
                 Toggle("Always Hidden", isOn: Binding(get: { service.alwaysHiddenOn }, set: { service.setAlwaysHidden($0) }))
                     .labelsHidden()
@@ -202,67 +248,79 @@ struct MenuBarArrangeEditor: View {
         .settingsAnchor(section.title)
     }
 
+    /// The first section with a warning badge, which explains it for both.
+    private var warned: MenuBarSection? {
+        [.hidden, .alwaysHidden].first { shown($0).contains(where: service.wontOpenHidden) }
+    }
+
+    /// What a badge in the row below means.
+    private func key(_ text: String, @ViewBuilder badge: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            badge().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+            Text(text).helperStyle()
+        }
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+
     private func bar(_ section: MenuBarSection) -> some View {
         let rows = shown(section)
         let grid = grid(section)
-        let isTarget = drag.map { $0.section == section && !$0.isOutside } ?? false
+        let lead = lead(section)
+        let isTarget = drag.map { $0.section == section && !$0.isOutside && !$0.isLanding } ?? false
+        let isClosed = isClosed(section)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return ZStack(alignment: .topLeading) {
             Color.clear
+            if lead > 0 {
+                controlIcon.position(grid.center(0, count: rows.count + lead))
+            }
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                Group {
-                    if drag?.id == row.id, drag?.isOutside == false {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Color.accentColor.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                            .frame(width: 28, height: 28)
-                    } else {
-                        MenuBarArrangeTile(row: row, section: section, service: service, isHovered: hovered == row.id && drag == nil) { inside in
-                            if inside { hovered = row.id } else if hovered == row.id { hovered = nil }
-                        }
-                        .opacity(drag?.id == row.id ? 0.3 : 1)
-                    }
+                MenuBarArrangeTile(row: row, section: section, service: service, isHovered: hovered == row.id && drag == nil) { inside in
+                    if inside { hovered = row.id } else if hovered == row.id { hovered = nil }
                 }
-                .position(grid.center(index, count: rows.count))
+                // The gap it left, or the one it would fill.
+                .opacity(drag?.id == row.id ? 0 : 1)
+                .position(grid.center(index + lead, count: rows.count + lead))
                 .transition(.opacity)
             }
         }
+        .opacity(isClosed ? 0.25 : 1)
         .frame(maxWidth: .infinity)
-        .frame(height: grid.height(rows.count))
+        .frame(height: grid.height(rows.count + lead))
         .padding(Self.inset)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(isTarget ? 0.11 : 0.06)))
-        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor.opacity(isTarget ? 0.8 : 0), lineWidth: 1.5) }
-        .overlay { if rows.isEmpty { Text("Drag icons here").helperStyle() } }
+        .background {
+            if section == .visible {
+                PreviewDesktop().clipShape(shape)
+            } else {
+                shape.fill(Color.primary.opacity(0.06))
+            }
+        }
+        .overlay { shape.fill(Color.primary.opacity(isTarget ? 0.07 : 0)).allowsHitTesting(false) }
+        .overlay {
+            if isClosed, let title = service.rows.first(where: { $0.id == drag?.id })?.slot.item.displayTitle {
+                Label("\(title) can't be hidden", systemImage: "lock.fill")
+                    .font(.system(size: 11, weight: .medium))
+                    .allowsHitTesting(false)
+            } else if rows.isEmpty, lead == 0 {
+                Text("Drag icons here").helperStyle()
+            }
+        }
         .background(GeometryReader { Color.clear.preference(key: BarFrames.self, value: [section: $0.frame(in: .named(Self.space))]) })
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder private func notes(_ section: MenuBarSection) -> some View {
-        if section == .visible, service.controlStaysAtEnd {
-            HStack(spacing: 8) {
-                Image(systemName: "info.circle").foregroundStyle(.secondary)
-                Text(MenuBarSystemExtra.controlStaysNote).helperStyle()
-            }
-        }
-        if section == .visible, !service.cannotHideNames.isEmpty {
-            HStack(spacing: 8) {
-                Image(systemName: "info.circle").foregroundStyle(.secondary)
-                Text(MenuBarSystemExtra.cannotHide(service.cannotHideNames)).helperStyle()
-                Spacer()
-                Button("Open Menu Bar Settings") { NSWorkspace.shared.open(MenuBarSystemExtra.settingsURL) }
-                    .controlSize(.small)
-                    .help("Turn these off in System Settings")
-            }
-        }
-        if section == .hidden, !service.stillShownNames.isEmpty {
-            HStack(spacing: 8) {
-                Image(systemName: "info.circle").foregroundStyle(.secondary)
-                Text(MenuBarSystemExtra.stillShown(service.stillShownNames)).helperStyle()
-            }
-        }
-        if section == .hidden, let note = service.portsideHiddenNote {
-            HStack(spacing: 8) {
-                Image(systemName: "info.circle").foregroundStyle(.secondary)
-                Text(note).helperStyle()
-            }
+    /// The icon that opens the others, where macOS shows it.
+    @ViewBuilder private var controlIcon: some View {
+        if let image = look.controlArtwork(hidden: true, description: "Portside's icon") {
+            Image(nsImage: image)
+                .renderingMode(image.isTemplate ? .template : .original)
+                .frame(width: 22, height: 22)
+                .overlay(alignment: .bottomTrailing) { MenuBarLockBadge().offset(x: 4, y: 3) }
+                .frame(width: MenuBarArrangeGrid.tile.width, height: MenuBarArrangeGrid.tile.height)
+                .contentShape(Rectangle())
+                .help(MenuBarSystemExtra.controlStaysNote)
+                .accessibilityLabel(MenuBarSystemExtra.controlStaysNote)
         }
     }
 
@@ -270,21 +328,28 @@ struct MenuBarArrangeEditor: View {
     @ViewBuilder private var floating: some View {
         if let drag, let row = service.rows.first(where: { $0.id == drag.id }) {
             MenuBarArrangeIcon(row: row)
-                .frame(width: 26, height: 26)
-                .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+                .frame(width: 22, height: 22)
+                .overlay(alignment: .bottomTrailing) {
+                    // The moment it is over a hidden section, before the drop.
+                    if drag.section != .visible, !drag.isOutside, service.wontOpenHidden(row) { MenuBarWarningBadge().offset(x: 4, y: 3) }
+                }
+                .shadow(color: .black.opacity(drag.isLanding ? 0 : 0.35), radius: 6, y: 3)
+                .scaleEffect(drag.isLanding ? 1 : 1.15)
                 .position(x: drag.point.x + drag.grab.width, y: drag.point.y + drag.grab.height)
-                .animation(nil, value: drag.point)
+                .animation(drag.isLanding ? motion : nil, value: drag.point)
                 .allowsHitTesting(false)
-        } else if let hovered, let (row, section, index) = place(of: hovered), let bar = bars[section] {
-            let center = grid(section).center(index, count: saved(section).count)
-            Text(row.slot.item.displayTitle)
-                .font(.system(size: 11, weight: .medium))
+        } else if let hovered, let (row, section, index) = place(of: hovered), let bar = bars[section], let center = center(index, count: saved(section).count, in: section) {
+            let limit = section == .visible ? service.limit(for: row)?.label : service.wontOpenHidden(row) ? MenuBarBarCaption.warning : nil
+            HStack(spacing: 5) {
+                Text(row.slot.item.displayTitle).font(.system(size: 11, weight: .medium))
+                if let limit { Text(limit).font(.system(size: 11)).opacity(0.7) }
+            }
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .modifier(PortsideLabelSurface(cornerRadius: 9))
-                .position(x: min(max(bar.minX + Self.inset + center.x, 70), bar.maxX - 70), y: bar.minY + Self.inset + center.y - 27)
+                .position(x: min(max(center.x, limit == nil ? 70 : 120), bar.maxX - (limit == nil ? 70 : 120)), y: center.y - 27)
                 .allowsHitTesting(false)
         }
     }
@@ -309,15 +374,45 @@ struct MenuBarArrangeEditor: View {
 struct MenuBarArrangeIcon: View {
     let row: MenuBarLayoutService.Row
 
+    private var symbol: String? {
+        let item = row.slot.item
+        if MenuBarSystemExtra.isTimeMachine(item) { return MenuBarSystemExtra.timeMachineSymbol }
+        if MenuBarSystemExtra.isGameOverlay(item) { return "gamecontroller.fill" }
+        return item.menuBarIcon == nil ? MenuBarSystemExtra.symbol(for: item.ownerBundleID) : nil
+    }
+
     var body: some View {
-        if !MenuBarSystemExtra.isTimeMachine(row.slot.item), let image = row.slot.item.menuBarIcon {
+        if symbol == nil, let image = row.slot.item.menuBarIcon {
             Image(nsImage: image).resizable().scaledToFit()
         } else {
-            Image(systemName: MenuBarSystemExtra.isTimeMachine(row.slot.item)
-                ? MenuBarSystemExtra.timeMachineSymbol
-                : MenuBarSystemExtra.symbol(for: row.slot.item.ownerBundleID))
-                .resizable().scaledToFit().foregroundStyle(.secondary).padding(2)
+            Image(systemName: symbol ?? "square.dashed")
+                .resizable().scaledToFit().foregroundStyle(.primary).padding(2)
         }
+    }
+}
+
+/// Marks an icon that cannot go into a hidden section.
+struct MenuBarLockBadge: View {
+    var body: some View {
+        Image(systemName: "lock.fill")
+            .font(.system(size: 6.5, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 12, height: 12)
+            .background(Circle().fill(Color(white: 0.16)))
+            .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.5))
+    }
+}
+
+/// Marks an icon that can be hidden, but will not open until it is Visible.
+struct MenuBarWarningBadge: View {
+    static let symbol = "exclamationmark.circle.fill"
+
+    var body: some View {
+        Image(systemName: Self.symbol)
+            .resizable()
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.black, .yellow)
+            .frame(width: 12, height: 12)
     }
 }
 
@@ -332,28 +427,38 @@ struct MenuBarArrangeTile: View {
     private var title: String { row.slot.item.displayTitle }
 
     /// Why it stays put, or a note about opening it.
-    private var note: String? { row.blockedReason ?? service.menuBarOnlyNote(for: row) }
+    private var note: String? { stays ?? service.menuBarOnlyNote(for: row) }
+
+    private var limit: MenuBarLayoutService.Limit? { section == .visible ? service.limit(for: row) : nil }
+    private var stays: String? { row.blockedReason ?? (section == .visible ? service.refusal(row.id, into: .hidden) : nil) }
 
     private func move(_ target: MenuBarSection) { Task { await service.drop(row.id, into: target) } }
 
     var body: some View {
         MenuBarArrangeIcon(row: row)
             .frame(width: 22, height: 22)
-            .frame(width: MenuBarArrangeGrid.tile.width, height: MenuBarArrangeGrid.tile.height)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(isHovered ? 0.13 : 0)))
             .overlay(alignment: .bottomTrailing) {
-                if !row.canDrag, !row.isOffScreen {
-                    Image(systemName: "lock.fill").font(.system(size: 8)).foregroundStyle(.secondary)
+                if limit != nil {
+                    MenuBarLockBadge().offset(x: 4, y: 3)
+                } else if section != .visible, service.wontOpenHidden(row) {
+                    MenuBarWarningBadge().offset(x: 4, y: 3)
                 }
             }
-            .opacity(row.canDrag ? 1 : 0.45)
+            .frame(width: MenuBarArrangeGrid.tile.width, height: MenuBarArrangeGrid.tile.height)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(isHovered ? 0.13 : 0)))
+            .opacity(row.isOffScreen ? 0.45 : 1)
             .contentShape(Rectangle())
             .onHover(perform: onHover)
             .help(note ?? "")
             .contextMenu {
-                ForEach(MenuBarSection.allCases) { target in
-                    Button("Move to \(target.title)") { move(target) }
-                        .disabled(service.isBusy || !row.canDrag || target == section)
+                if let note { Text(note) }
+                if row.blockedReason == nil {
+                    ForEach(MenuBarSection.allCases.filter { $0 != section && service.refusal(row.id, into: $0) == nil }) { target in
+                        Button("Move to \(target.title)") { move(target) }.disabled(service.isBusy)
+                    }
+                }
+                if row.slot.item.ownerBundleID?.lowercased().hasPrefix("com.apple.") == true {
+                    Button("Menu Bar Settings…") { NSWorkspace.shared.open(MenuBarSystemExtra.settingsURL) }
                 }
                 if !service.groups.isEmpty {
                     Menu("Group") {
@@ -365,7 +470,7 @@ struct MenuBarArrangeTile: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title + (row.blockedReason.map { ". \($0)" } ?? ""))
+            .accessibilityLabel(title + (stays.map { ". \($0)" } ?? (section != .visible && service.wontOpenHidden(row) ? ". \(MenuBarBarCaption.advice)" : "")))
             .accessibilityAction(named: "Move left") { Task { await service.nudge(row.id, by: -1) } }
             .accessibilityAction(named: "Move right") { Task { await service.nudge(row.id, by: 1) } }
             .accessibilityAction(named: "Move to Visible") { move(.visible) }

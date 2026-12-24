@@ -110,6 +110,7 @@ final class EdgeTracker {
         guard isRunning else { return }
         for zone in zones {
             zone.window.orderFrontRegardless()
+            WindowSpaces.rejoin(zone.window, name: "edge zone")
         }
     }
 

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import os.log
 
 /// Which Spaces the window server has a window on, and a way to put it on
@@ -76,6 +76,27 @@ enum WindowSpaces {
     static func moveToCurrentSpace(_ windowNumber: Int) {
         guard windowNumber > 0, let s = symbols, let move = s.move, let space = currentSpaces(s).first else { return }
         move(s.connection, [windowNumber] as CFArray, space)
+    }
+
+    /// Puts a visible all-Spaces window back on the current Space if macOS
+    /// dropped it. Setting the behavior again (cleared first, so it is not a
+    /// no-op) should rejoin them all; moving it here is the fallback. Not for
+    /// windows that stay out of full-screen Spaces on purpose.
+    static func rejoin(_ window: NSWindow, name: String) {
+        let number = window.windowNumber
+        guard window.isVisible, isOffCurrentSpace(number) else { return }
+        let before = describe(number)
+        let behavior = window.collectionBehavior
+        window.collectionBehavior = []
+        window.collectionBehavior = behavior
+        window.orderFrontRegardless()
+        var fix = "behavior reset"
+        if isOffCurrentSpace(number) {
+            moveToCurrentSpace(number)
+            window.orderFrontRegardless()
+            fix = "moved to current Space"
+        }
+        logger.notice("\(name, privacy: .public) was off the current Space (\(before, privacy: .public)); \(fix, privacy: .public), now \(describe(number), privacy: .public)")
     }
 
     /// For the log: listed Spaces against the current ones.

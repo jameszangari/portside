@@ -35,7 +35,10 @@ struct CommandCenterActions {
         CommandCenterActions(
             openApplication: { url in
                 guard let app = PinnedApp(appURL: url) else { return "Not an app." }
-                let running = NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }
+                let apps = NSWorkspace.shared.runningApplications
+                // By id too: Steam runs from a folder other than its app.
+                let running = apps.first { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }
+                    ?? apps.first { $0.bundleIdentifier != nil && $0.bundleIdentifier == app.bundleIdentifier }
                 return await withCheckedContinuation { continuation in
                     AppLauncher.open(app, running: running) { _, error in
                         continuation.resume(returning: error?.localizedDescription)

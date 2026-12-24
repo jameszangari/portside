@@ -52,7 +52,7 @@ enum AgentFocus {
     /// the active app, which it never is. Launch Services activates from
     /// the background (the same path app tiles use).
     private static func bringForward(_ app: NSRunningApplication) {
-        guard let url = app.bundleURL else {
+        guard let url = AppLauncher.launchURL(for: app) else {
             app.activate()
             return
         }

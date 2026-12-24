@@ -36,7 +36,7 @@ final class OpenWindowsProvider: CommandCenterProvider {
             let key = Self.key(window.id)
             var item = CommandCenterItem(
                 id: .session("window", key), kind: .window, title: window.title, subtitle: window.isMinimized ? "Minimized window" : "Window",
-                symbolName: "macwindow", iconPath: NSRunningApplication(processIdentifier: window.id.app.pid)?.bundleURL?.path,
+                symbolName: "macwindow", iconPath: NSRunningApplication(processIdentifier: window.id.app.pid).flatMap { AppLauncher.launchURL(for: $0) ?? $0.bundleURL }?.path,
                 keywords: ["window", app.name], unavailableReason: reason, permissions: [PermissionScope.accessibility.description],
                 invocation: CommandInvocation(command: OpenWindowsModule.focusCommand, input: .string(key)),
                 primaryTitle: "Switch to Window", copyValue: window.title, copyTitle: "Copy Title"

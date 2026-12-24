@@ -246,6 +246,113 @@ enum MenuBarStylePlan {
     }
 }
 
+/// Which displays show a full-screen app with the menu bar gone, where the
+/// bar's styling would frame nothing.
+enum MenuBarCoverage {
+    struct Window {
+        let pid: pid_t
+        let owner: String
+        let layer: Int
+        /// Origin top left of the primary display.
+        let frame: CGRect
+    }
+
+    /// The displays, given in the windows' coordinates, that are covered. Pure.
+    ///
+    /// A full-screen Space has macOS's own backdrop, just over the wallpaper.
+    /// The bar's window stays listed there, so it says nothing; the bar shows
+    /// only when macOS is set to keep it (`barInFullScreen`).
+    ///
+    /// An app can also fill a normal Space (many games). Both signs are needed
+    /// then: an auto-hidden bar is gone too with nothing covering the display,
+    /// and a window can fill a display whose bar is still there.
+    static func covered(displays: [CGRect], windows: [Window], barInFullScreen: Bool, isApp: (pid_t) -> Bool) -> Set<Int> {
+        let barLayer = Int(CGWindowLevelForKey(.mainMenuWindow))
+        let backdropLayer = Int(CGWindowLevelForKey(.desktopWindow)) + 1
+        return Set(displays.indices.filter { index in
+            let display = displays[index]
+            if windows.contains(where: { $0.owner == "WindowManager" && $0.layer == backdropLayer && $0.frame.contains(display) }) {
+                return !barInFullScreen
+            }
+            let bar = windows.contains {
+                $0.owner == "Window Server" && $0.layer == barLayer && $0.frame.minY == display.minY
+                    && $0.frame.minX < display.maxX && $0.frame.maxX > display.minX
+            }
+            return !bar && windows.contains { $0.layer >= 0 && $0.frame.contains(display) && isApp($0.pid) }
+        })
+    }
+
+    /// Nil when the window list cannot be read.
+    nonisolated static func read(displays: [CGRect], barInFullScreen: Bool) -> Set<Int>? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]], !list.isEmpty else { return nil }
+        let windows = list.compactMap { window -> Window? in
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t,
+                  let layer = window[kCGWindowLayer as String] as? Int,
+                  (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            return Window(pid: pid, owner: window[kCGWindowOwnerName as String] as? String ?? "", layer: layer, frame: frame)
+        }
+        let own = getpid()
+        // Regular apps only: the Dock and capture tools cover displays too.
+        return covered(displays: displays, windows: windows, barInFullScreen: barInFullScreen) {
+            $0 != own && NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular
+        }
+    }
+}
+
+/// Says when a full-screen app takes or leaves a display, for the Top Notch.
+/// Reads on app and Space changes, and on a slow timer for a game that fills
+/// its display later, which nothing announces. Main queue only.
+final class MenuBarCoverageWatcher {
+    var onChange: (() -> Void)?
+    /// The covered displays, by `NSScreen.frame`.
+    private(set) var covered: Set<CGRect> = []
+    private var observers: [NSObjectProtocol] = []
+    private var timer: Timer?
+    private var isReading = false
+
+    func start() {
+        guard timer == nil else { return }
+        observers = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification].map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.read() }
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.read() }
+        timer?.tolerance = 0.3
+        read()
+    }
+
+    func stop() {
+        observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        observers = []
+        timer?.invalidate()
+        timer = nil
+        covered = []
+    }
+
+    private func read() {
+        guard !isReading else { return }
+        isReading = true
+        let frames = NSScreen.screens.map(\.frame)
+        let top = frames.first?.maxY ?? 0
+        let displays = frames.map { CGRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            // A menu bar kept in full screen changes nothing for the notch.
+            let found = MenuBarCoverage.read(displays: displays, barInFullScreen: false)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isReading = false
+                // A failed read keeps the last answer.
+                guard self.timer != nil, let found else { return }
+                let next = Set(found.map { frames[$0] })
+                guard next != self.covered else { return }
+                self.covered = next
+                self.onChange?()
+            }
+        }
+    }
+}
+
 /// The outlines the menu bar shape draws on each display, for the music
 /// visualizer to match. Empty while no shape is drawn.
 @MainActor
@@ -255,6 +362,8 @@ final class MenuBarShapeOutlines: ObservableObject {
         let frame: CGRect
         let rects: [CGRect]
         let cornerRadius: CGFloat
+        /// A full-screen app hides this bar: draw nothing on it.
+        var covered = false
     }
 
     static let shared = MenuBarShapeOutlines()
@@ -271,6 +380,12 @@ final class MenuBarShapeOutlines: ObservableObject {
     func outline(for frame: CGRect) -> Outline? {
         outlines.first { $0.frame == frame && !$0.rects.isEmpty }
     }
+
+    /// By the bar's top left corner: its height can change by a point when the
+    /// real bar goes away.
+    func isCovered(_ frame: CGRect) -> Bool {
+        outlines.contains { $0.covered && $0.frame.minX == frame.minX && $0.frame.maxY == frame.maxY }
+    }
 }
 
 /// Draws the chosen outline just under the real menu bar's items. A plain
@@ -282,6 +397,7 @@ final class MenuBarStyleOverlay {
         var rects: [CGRect]
         var look: DockLook
         var shadow: Bool
+        var covered: Bool
     }
 
     private var look = MenuBarLook()
@@ -310,7 +426,11 @@ final class MenuBarStyleOverlay {
     private var task: Task<Void, Never>?
     /// Where the front app's menus last ended, for a read that fails.
     private var lastMenus: (pid: pid_t, end: CGFloat)?
-    private static let pillRefresh: TimeInterval = 1.5
+    /// Displays whose bar a full-screen app hides, by index.
+    private var covered: Set<Int> = []
+    /// Pills follow the icons, and a game can take the whole display well
+    /// after it came to the front, which nothing announces.
+    private static let refreshInterval: TimeInterval = 1.5
 
     func apply(_ next: MenuBarLook, dock: DockLook) {
         if playback == nil {
@@ -364,8 +484,7 @@ final class MenuBarStyleOverlay {
             }
             observers.append((center, token))
         }
-        guard shape == .pills else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: Self.pillRefresh, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
     }
@@ -383,10 +502,16 @@ final class MenuBarStyleOverlay {
         // Portside's own menus only answer Accessibility on its main thread.
         let frontIsSelf = front == ProcessInfo.processInfo.processIdentifier
         let ownMenus = needsItems && frontIsSelf ? MenuBarFrontMenus.end(pid: front) : nil
+        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? 0
+        let displays = NSScreen.screens.map { CGRect(x: $0.frame.minX, y: primaryMaxY - $0.frame.maxY, width: $0.frame.width, height: $0.frame.height) }
+        let barInFullScreen = Self.showsBarInFullScreen
         task = Task { [weak self] in
+            let covered = await Task.detached(priority: .utility) { MenuBarCoverage.read(displays: displays, barInFullScreen: barInFullScreen) }.value
             let reading = needsItems ? await Task.detached(priority: .utility) { (frontIsSelf ? ownMenus : MenuBarFrontMenus.end(pid: front), MenuBarDrawnOwners.items()) }.value : (nil, nil)
             guard !Task.isCancelled else { return }
             guard let self else { return }
+            // A failed read keeps the last answer.
+            if let covered { self.covered = covered }
             if let front, let end = reading.0 { self.lastMenus = (front, end) }
             // A busy app can miss one read: keep its pill instead of blinking it off.
             let kept = self.lastMenus.flatMap { $0.pid == front ? $0.end : nil }
@@ -397,7 +522,7 @@ final class MenuBarStyleOverlay {
     private func layout(_ menusEnd: CGFloat?, _ items: [MenuBarDrawnOwners.Item]?) {
         let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? 0
         let (fill, shadow) = style
-        layout(NSScreen.screens.map { screen in
+        layout(NSScreen.screens.enumerated().map { index, screen in
             let frame = Self.barFrame(on: screen)
             var notch: ClosedRange<CGFloat>?
             if screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, left.maxX < right.minX {
@@ -409,8 +534,9 @@ final class MenuBarStyleOverlay {
                 $0.frame.width > 0 && $0.frame.midX >= frame.minX && $0.frame.midX <= frame.maxX && $0.frame.midY >= top && $0.frame.midY <= top + frame.height + 8
             }.map(\.frame.minX)
             let end = menusEnd.flatMap { $0 > frame.minX && $0 <= frame.maxX ? $0 - frame.minX : nil }
-            let rects = MenuBarStylePlan.rects(shape: shape, size: frame.size, notch: notch, menusEnd: end, itemsStart: starts.min().map { $0 - frame.minX })
-            return (frame, Layout(rects: rects, look: fill, shadow: shadow))
+            let isCovered = covered.contains(index)
+            let rects = isCovered ? [] : MenuBarStylePlan.rects(shape: shape, size: frame.size, notch: notch, menusEnd: end, itemsStart: starts.min().map { $0 - frame.minX })
+            return (frame, Layout(rects: rects, look: fill, shadow: shadow, covered: isCovered))
         })
     }
 
@@ -422,7 +548,7 @@ final class MenuBarStyleOverlay {
 
     private func layout(_ wanted: [(CGRect, Layout)]) {
         layouts = wanted.map(\.1)
-        MenuBarShapeOutlines.shared.set(wanted.map { .init(frame: $0.0, rects: $0.1.rects, cornerRadius: $0.1.look.cornerRadius) })
+        MenuBarShapeOutlines.shared.set(wanted.map { .init(frame: $0.0, rects: $0.1.rects, cornerRadius: $0.1.look.cornerRadius, covered: $0.1.covered) })
         guard !wanted.isEmpty else {
             fadeOut()
             return
@@ -438,9 +564,12 @@ final class MenuBarStyleOverlay {
             panels.append(Self.makePanel(model))
             models.append(model)
         }
+        let barInFullScreen = Self.showsBarInFullScreen
         for (index, (frame, layout)) in wanted.enumerated() {
             let panel = panels[index]
             let model = models[index]
+            let behavior = Self.behavior(barInFullScreen: barInFullScreen)
+            if panel.collectionBehavior != behavior { panel.collectionBehavior = behavior }
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             if !model.visible {
                 // Coming back: start from the new outline and fade in.
@@ -486,6 +615,23 @@ final class MenuBarStyleOverlay {
         )
     }
 
+    /// System Settings > Menu Bar keeps the bar on screen in full screen.
+    /// Read only; off unless chosen.
+    static var showsBarInFullScreen: Bool {
+        CFPreferencesCopyAppValue("AppleMenuBarVisibleInFullscreen" as CFString, kCFPreferencesAnyApplication) as? Bool ?? false
+    }
+
+    /// Full-screen Spaces hide the bar, so the styling stays out of them
+    /// unless the bar is kept there. `.fullScreenNone` has to say so: for an
+    /// app without a Dock icon, leaving out `.fullScreenAuxiliary` alone still
+    /// puts a window that joins all Spaces over full-screen apps. macOS
+    /// ignores it while Portside has a Dock icon (Settings open), so
+    /// `MenuBarCoverage` empties the panel too.
+    static func behavior(barInFullScreen: Bool) -> NSWindow.CollectionBehavior {
+        let base: NSWindow.CollectionBehavior = [.ignoresCycle, .stationary, .canJoinAllSpaces]
+        return base.union(barInFullScreen ? .fullScreenAuxiliary : .fullScreenNone)
+    }
+
     /// Internal for tests.
     static func makePanel(_ model: MenuBarStyleModel) -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -497,7 +643,7 @@ final class MenuBarStyleOverlay {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
         panel.isExcludedFromWindowsMenu = true
-        panel.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .stationary, .canJoinAllSpaces]
+        panel.collectionBehavior = behavior(barInFullScreen: showsBarInFullScreen)
         let content = NSHostingView(rootView: MenuBarStyleContent(model: model))
         // The panel is the menu bar itself, including the top safe area.
         content.safeAreaRegions = []

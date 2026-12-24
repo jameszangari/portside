@@ -262,6 +262,8 @@ final class AgentNotch {
     private var hudTask: DispatchWorkItem?
     private let keyTap = SystemLevelKeyTap()
     private let dragCatcher = NotchDragCatcher()
+    /// Runs while "Show in full screen" is off.
+    private let coverage = MenuBarCoverageWatcher()
     private let airPods = AirPodsMonitor()
     /// The pairs last seen; nil until the first read, which never alerts.
     private var lastAirPods: [AirPodsReading]?
@@ -300,6 +302,13 @@ final class AgentNotch {
                     self.layoutPanels()
                 }
             }
+        coverage.onChange = { [weak self] in
+            guard let self else { return }
+            // Nothing should be left open for when the display comes back.
+            self.surfaces.filter { self.isCovered($0) }.forEach { $0.state.setExpanded(false) }
+            self.bindLevels()
+            self.layoutPanels()
+        }
         // The key tap starts once Accessibility is granted.
         keyTapSubscription = AccessibilityTrust.shared.$isTrusted.dropFirst()
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.bindLevels() }
@@ -346,6 +355,13 @@ final class AgentNotch {
         rebuildPanels()
     }
 
+    /// A full-screen app has this surface's display and the notch stays away.
+    private func isCovered(_ surface: Surface) -> Bool { coverage.covered.contains(surface.screen.frame) }
+
+    /// The shelf is on with somewhere to show. Without that, hotkeys, level
+    /// keys and file drags are left to macOS and the app in front.
+    private var canShow: Bool { enabled && surfaces.contains { !isCovered($0) } }
+
     private func collapseUnpinned() {
         // A click outside closes what is not pinned. A pinned shelf stays
         // while you work in other windows (maintainer request), until it is
@@ -358,6 +374,7 @@ final class AgentNotch {
         mediaSubscription = nil
         surfaces.forEach { $0.state.stop(); $0.panel.close() }
         surfaces = []
+        if enabled, !preferences.showInFullScreen { coverage.start() } else { coverage.stop() }
         guard enabled, let agents else {
             bindLevels()
             publishBarSpans()
@@ -378,11 +395,11 @@ final class AgentNotch {
             let panel = NotchShelfPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isReleasedWhenClosed = false
             panel.level = .statusBar
-            // Without fullScreenAuxiliary the panel stays out of full-screen
-            // Spaces, which is the default (SHELF-08).
-            var behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-            if preferences.showInFullScreen { behavior.insert(.fullScreenAuxiliary) }
-            panel.collectionBehavior = behavior
+            // Out of full-screen Spaces by default (SHELF-08). macOS ignores
+            // fullScreenNone while Portside has a Dock icon, so `coverage`
+            // hides the panel too.
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle,
+                                        preferences.showInFullScreen ? .fullScreenAuxiliary : .fullScreenNone]
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = preferences.showBorder
@@ -517,7 +534,7 @@ final class AgentNotch {
     private var hotkeys: [String: (chord: HotkeyChord, key: HotKey?)] = [:]
 
     private func bindHotkeys() {
-        let shelf = enabled && !surfaces.isEmpty
+        let shelf = canShow
         let wanted: [(name: String, chord: HotkeyChord?, action: (AgentNotchPresentation) -> Void)] = [
             ("Open or close the shelf", preferences.shelfToggleHotkey, { $0.hotkey(page: nil, toggle: true) }),
             ("Open on Files", preferences.shelfFilesHotkey, { $0.hotkey(page: .files) }),
@@ -572,7 +589,7 @@ final class AgentNotch {
             }
         }
         let restricted = MainActor.assumeIsolated { model?.restrictedMode ?? false }
-        if shelf && preferences.hudReplaceSystem && !restricted && (preferences.hudVolume || preferences.hudBrightness) {
+        if canShow && preferences.hudReplaceSystem && !restricted && (preferences.hudVolume || preferences.hudBrightness) {
             keyTap.handle = { [weak self] key, fine in self?.levelKey(key, fine: fine) ?? false }
             keyTap.start()
         } else {
@@ -580,7 +597,7 @@ final class AgentNotch {
         }
         // A file drag needs a target over the menu bar, or macOS 27 opens
         // Mission Control before it reaches the notch.
-        if shelf && surfaces.contains(where: { $0.state.acceptsFiles }) {
+        if canShow && surfaces.contains(where: { $0.state.acceptsFiles }) {
             dragCatcher.above = { [weak self] in self?.surfaces.map(\.panel) ?? [] }
             dragCatcher.onHover = { [weak self] screen, inside in self?.surface(on: screen)?.state.fileDrag(inside) }
             dragCatcher.onDrop = { [weak self] screen, urls in
@@ -862,8 +879,11 @@ final class AgentNotch {
             }
             let animate = preferences.animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && surface.panel.isVisible
             settleShelf(surface, to: frame, panelWidth: shelfWidth, animate: animate)
-            // Always shown, so the notch opens with nothing running.
-            if !surface.panel.isVisible { surface.panel.orderFrontRegardless() }
+            // Always shown, so the notch opens with nothing running, except
+            // under a full-screen app.
+            if isCovered(surface) {
+                if surface.panel.isVisible { surface.panel.orderOut(nil) }
+            } else if !surface.panel.isVisible { surface.panel.orderFrontRegardless() }
         }
         publishBarSpans()
     }

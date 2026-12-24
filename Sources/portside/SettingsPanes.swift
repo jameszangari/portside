@@ -324,15 +324,16 @@ struct MenuBarSettings: View {
         switch page {
         case .layout:
             if layoutRunning, let layout = integrations.menuLayout {
-                Section { MenuBarLivePreviewCard(settings: { var shown = dockModel.menuBarTriggers; shown.presentation = dockModel.menuBarPresentation; return shown }(), dock: dockModel.look) }
-                MenuBarLayoutSection(service: layout)
+                MenuBarLayoutSection(service: layout, look: dockModel.menuBarTriggers.look, orderFile: integrations.menuFiles?.layout)
                 MenuBarProfilesSection(service: layout)
+                MenuBarMissingSection(service: layout)
             } else {
                 MenuBarLayoutSetup(dockModel: dockModel, integrations: integrations)
             }
         case .behavior:
             MenuBarTriggersSection(dockModel: dockModel, service: triggers, hidesByMembership: hidesByMembership)
         case .look:
+            Section { MenuBarLivePreviewCard(settings: { var shown = dockModel.menuBarTriggers; shown.presentation = dockModel.menuBarPresentation; return shown }(), dock: dockModel.look) }
             MenuBarLookSection(dockModel: dockModel, supportsPortsideBar: true)
         case .music:
             MenuBarWhilePlayingSection(dockModel: dockModel)

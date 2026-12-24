@@ -196,6 +196,7 @@ final class LaunchBouncer: ObservableObject {
 
         renderIcon()
         window.orderFrontRegardless()
+        WindowSpaces.rejoin(window, name: "launch bounce")
         bouncingID = target.key
 
         animationBegin = iconLayer.convertTime(CACurrentMediaTime(), from: nil)
