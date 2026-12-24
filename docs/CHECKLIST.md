@@ -2,6 +2,11 @@
 
 Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and the backlog. The long dated build log that used to live here was removed for the public release; it is in the git history.
 
+## Steam opened its folder in Finder (2026-12-24)
+
+- [x] Clicking Steam while it was running opened a Finder window (maintainer report). Steam runs from `Steam.AppBundle/Steam`, a folder with no `.app` ending, and Launch Services shows such a folder in Finder. `AppLauncher.launchURL` now opens the installed app with the same id instead, which brings the running one forward. The App Switcher, Relaunch, Restart App, agent focus and the menu bar's Open item share it.
+- [ ] Hand check: click Steam in the dock with its window open, closed and hidden; Command-Tab to it.
+
 ## Dock folders on other desktops (2026-12-24)
 
 - [x] Folders and groups opened on another desktop after a swipe (maintainer report). Same macOS 27 fault as the dock's own window (2026-11-23): it stops showing on all Spaces and stays on one. The log showed the dock being repaired on Space 5 while its popups had no repair. `WindowSpaces.rejoin` now covers every dock overlay, menus, the launch bounce and the edge zones, each time they show and on a Space change.

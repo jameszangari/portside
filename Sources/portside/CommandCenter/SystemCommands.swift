@@ -253,7 +253,7 @@ enum SystemCommands {
                 return .success(nil)
             },
             CommandDescriptor(id: restartApp, title: "Restart App", symbolName: "arrow.clockwise", input: pid, group: group) { input in
-                guard let app = app(input), let url = app.bundleURL else { return .failure(gone) }
+                guard let app = app(input), let url = AppLauncher.launchURL(for: app) else { return .failure(gone) }
                 let name = app.localizedName ?? "The app"
                 guard app.terminate() else { return outcome("\(name) would not quit.") }
                 // It may ask about unsaved work; wait a little, then leave it be.

@@ -830,8 +830,9 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let app = NSRunningApplication(processIdentifier: entry.item.pid)
-        menu.addItem(MenuBarMirrorMenu.item("Open \(entry.item.ownerName)", enabled: app?.bundleURL != nil) { [weak self] in
-            guard let url = app?.bundleURL else { return }
+        let appURL = app.flatMap(AppLauncher.launchURL(for:))
+        menu.addItem(MenuBarMirrorMenu.item("Open \(entry.item.ownerName)", enabled: appURL != nil) { [weak self] in
+            guard let url = appURL else { return }
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
             MainActor.assumeIsolated { self?.panel.dismiss() }
         })

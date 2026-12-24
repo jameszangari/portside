@@ -19,7 +19,7 @@ struct CommandCenterApp: Equatable, Sendable {
     }
 
     init?(running app: NSRunningApplication) {
-        guard let url = app.bundleURL else { return nil }
+        guard let url = AppLauncher.launchURL(for: app) ?? app.bundleURL else { return nil }
         let fallback = url.deletingPathExtension().lastPathComponent
         self.init(path: url.path, bundleIdentifier: app.bundleIdentifier, name: app.localizedName ?? fallback)
         pid = app.processIdentifier

@@ -219,7 +219,7 @@ enum AppTileMenu {
             running.forceTerminate()
         case .relaunch:
             // Finder ignores a normal quit; an app that hangs cannot answer one.
-            AppRelaunch.relaunch(running, url: running.bundleURL ?? app.url, force: state.isFinder || !state.isResponding)
+            AppRelaunch.relaunch(running, url: AppLauncher.launchURL(for: running) ?? app.url, force: state.isFinder || !state.isResponding)
         }
     }
 

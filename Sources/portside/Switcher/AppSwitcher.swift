@@ -41,14 +41,14 @@ struct SwitcherActions {
 
     /// Activation goes through `AppLauncher`, the dock tiles' path, which
     /// unhides the app and works while Portside itself is not active. An
-    /// app with no bundle URL is unhidden and activated directly.
+    /// app with no `.app` to open is unhidden and activated directly.
     static let live = SwitcherActions(
         modifierFlags: { NSEvent.modifierFlags },
         frontmostPID: { NSWorkspace.shared.frontmostApplication?.livePID },
         activate: { item, failed in
             guard let app = NSRunningApplication(processIdentifier: item.key.pid), !app.isTerminated,
                   app.bundleIdentifier == item.bundleIdentifier else { return false }
-            if let url = app.bundleURL, let pinned = PinnedApp(appURL: url) {
+            if let url = AppLauncher.launchURL(for: app), let pinned = PinnedApp(appURL: url) {
                 AppLauncher.open(pinned, running: app) { _, error in
                     if error != nil { MainActor.assumeIsolated { failed() } }
                 }
@@ -499,7 +499,7 @@ final class AppSwitcher: ObservableObject {
         if isSelf(item.key) { return AppIcon.image(points: 128) }
         if let cached = icons[item.key] { return cached }
         let app = NSRunningApplication(processIdentifier: item.key.pid)
-        let image = app?.bundleURL.map { IconCache.shared.icon(for: $0) } ?? app?.icon
+        let image = app.flatMap(AppLauncher.launchURL(for:)).map { IconCache.shared.icon(for: $0) } ?? app?.icon
             ?? NSWorkspace.shared.icon(for: .application)
         icons[item.key] = image
         return image

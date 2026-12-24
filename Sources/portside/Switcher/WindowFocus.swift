@@ -42,7 +42,7 @@ enum WindowFocuser {
                     // The window is raised but the app did not take the
                     // frontmost request: activate it the dock's way.
                     if result == .focused, !frontmost, let app = sameLaunch(record),
-                       let url = app.bundleURL, let pinned = PinnedApp(appURL: url) {
+                       let url = AppLauncher.launchURL(for: app), let pinned = PinnedApp(appURL: url) {
                         AppLauncher.open(pinned, running: app)
                     }
                     completion(result)
