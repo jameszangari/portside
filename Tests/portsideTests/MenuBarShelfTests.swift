@@ -98,7 +98,8 @@ final class MenuBarShelfTests: XCTestCase {
         shelf.start()
         surface.onScreen = false
         shelf.hide()
-        try await Task.sleep(for: .milliseconds(80))
+        // Usually a few ms; a loaded CI machine can take far longer.
+        for _ in 0..<200 where shelf.lastFailOpen == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(shelf.mode, .revealed)
         XCTAssertFalse(surface.hidden)
         XCTAssertNotNil(shelf.lastFailOpen)
