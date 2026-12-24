@@ -69,12 +69,11 @@ final class NativeDockTests: XCTestCase {
         XCTAssertNil(try NativeDock.read("magnification"), file: file, line: line)
     }
 
-    func testHideWritesOnlyTheTouchedKeysAndRestorePutsBackExactValues() throws {
+    func testHideWritesOnlyTheTwoKeysAndRestorePutsBackExactValues() throws {
         userSettings()
         try NativeDock.hide()
         XCTAssertTrue(NativeDock.looksHidden())
-        XCTAssertEqual(Set(domain.writes), ["autohide", "autohide-delay", "autohide-time-modifier"])
-        XCTAssertEqual(try NativeDock.read("autohide-time-modifier"), .real(NativeDock.hiddenSlide))
+        XCTAssertEqual(Set(domain.writes), ["autohide", "autohide-delay"])
         XCTAssertEqual(domain.restarts, 1)
         let backup = try XCTUnwrap(NativeDock.loadBackup())
         XCTAssertEqual(backup.state, .hidden)
@@ -87,13 +86,36 @@ final class NativeDockTests: XCTestCase {
         XCTAssertEqual(domain.restarts, 2)
     }
 
-    func testRestoreDeletesASlideTimeTheUserNeverSet() throws {
-        userSettings()
-        domain.values["autohide-time-modifier"] = nil
-        try NativeDock.hide()
-        XCTAssertNotNil(try NativeDock.read("autohide-time-modifier"))
-        XCTAssertEqual(try NativeDock.restore(), .restored)
-        XCTAssertNil(try NativeDock.read("autohide-time-modifier"))
+    /// A slide time that never ends hangs the Dock at its next restart, and
+    /// Cmd+Tab, Mission Control and gestures with it. Shipped once; never again.
+    func testHideNeverChangesTheSlideTime() throws {
+        XCTAssertEqual(NativeDock.touchedKeys, ["autohide", "autohide-delay"])
+        for value in [NSNumber(value: 0.25), nil] {
+            let saved = value.map { NativeDock.Value.real($0.doubleValue) }
+            userSettings()
+            domain.values["autohide-time-modifier"] = value
+            domain.writes = []
+            try NativeDock.hide()
+            XCTAssertEqual(Set(domain.writes), ["autohide", "autohide-delay"])
+            XCTAssertEqual(try NativeDock.read("autohide-time-modifier"), saved)
+            XCTAssertEqual(try NativeDock.restore(), .restored)
+            XCTAssertEqual(try NativeDock.read("autohide-time-modifier"), saved)
+        }
+    }
+
+    func testAProcessThatIgnoresTheRequestToEndIsKilled() throws {
+        let stuck = Process()
+        stuck.executableURL = URL(fileURLWithPath: "/bin/sh")
+        stuck.arguments = ["-c", "trap '' TERM; echo ready; while :; do sleep 0.05; done"]
+        let output = Pipe()
+        stuck.standardOutput = output
+        try stuck.run()
+        _ = output.fileHandleForReading.availableData
+        stuck.terminate()
+        XCTAssertTrue(NativeDock.ensureEnded(stuck.processIdentifier, within: 0.3))
+        stuck.waitUntilExit()
+        XCTAssertEqual(stuck.terminationReason, .uncaughtSignal)
+        XCTAssertFalse(NativeDock.ensureEnded(stuck.processIdentifier, within: 0.3), "already gone")
     }
 
     func testBackupSurvivesAnotherProcessReadingIt() throws {

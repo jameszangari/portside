@@ -98,7 +98,7 @@ final class NativeDockController {
         let alert = NSAlert()
         alert.messageText = "Hide the macOS Dock?"
         alert.informativeText = """
-            Portside turns on the macOS Dock's auto-hide and sets its reveal delay and slide time so long that it never appears, then restarts the Dock. Its position and size are not changed.
+            Portside turns on the macOS Dock's auto-hide and sets its reveal delay so long that it never appears, then restarts the Dock. Its position and size are not changed.
 
             Mission Control and App Exposé still show the macOS Dock. Portside's dock steps aside while they are open.
 

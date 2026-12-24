@@ -18,8 +18,9 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 ## macOS Dock showing after Notification Center (2026-12-24)
 
 - [x] Cause, from the Dock's own log: a pointer reaching the bottom edge about 0.3 s after the Notification Center hot corner made the Dock reveal at once, ignoring its reveal delay (4 of 4 times). Portside's settings were still in place.
-- [x] While hidden, `autohide-time-modifier` is now huge too, so a reveal that skips the delay should be too slow to see. Saved and restored exactly like the other keys.
-- [ ] Hand test: open and close Notification Center from its hot corner, then go straight to the dock. Also check Mission Control, App Expose, and that quitting Portside brings the macOS Dock back at its normal speed.
+- [x] Tried and removed the same day: a huge `autohide-time-modifier`. The Dock then ran a slide that never ended, and on the next restart (a Portside install or quit) it waited for that slide forever, which took Cmd+Tab, Mission Control and gestures with it. Found by sampling the Dock: main thread in `pthread_join`, animation thread busy.
+- [x] After asking the Dock to restart, Portside checks that the old one ended and kills it if it is still there after 2 s.
+- [ ] Open again: the macOS Dock can appear right after Notification Center is used. Any fix must not lengthen the slide.
 
 ## Settings clarity pass (2026-12-23)
 

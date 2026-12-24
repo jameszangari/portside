@@ -1,8 +1,8 @@
 import AppKit
 import os
 
-/// Hides the native Dock with a huge reveal delay and slide time, and restores
-/// it exactly. No UI and no private APIs: reads and writes go through public
+/// Hides the native Dock with the autohide-delay trick and restores it
+/// exactly. No UI and no private APIs: reads and writes go through public
 /// CFPreferences on the `com.apple.dock` domain, and the Dock is restarted
 /// with `killall Dock` so it rereads them.
 ///
@@ -23,15 +23,13 @@ enum NativeDock {
         "autohide", "autohide-delay", "autohide-time-modifier", "orientation",
         "tilesize", "magnification", "largesize", "show-recents",
     ]
-    static let touchedKeys = ["autohide", "autohide-delay", "autohide-time-modifier"]
+    static let touchedKeys = ["autohide", "autohide-delay"]
 
     /// Seconds before the native Dock reveals (about 11.5 days).
+    /// Do not add a huge `autohide-time-modifier` to this. The Dock then runs a
+    /// slide that never ends, and when told to restart it waits for that slide
+    /// forever: no Cmd+Tab, Mission Control or gestures until it is killed.
     static let hiddenDelay: Double = 1_000_000
-
-    /// Slide time multiplier while hidden. The Dock can skip its reveal delay
-    /// (seen right after Notification Center was used); a slide this slow
-    /// should then never bring it into view.
-    static let hiddenSlide: Double = 1_000_000
 
     /// A prior delay at or above this means another app (or a crashed
     /// Portside) already hid the Dock this way. Saving that as the "real"
@@ -270,8 +268,24 @@ enum NativeDock {
 
     private static func restartDock() throws { try system.restartDock() }
 
+    /// A Dock stuck while shutting down keeps running without Cmd+Tab or
+    /// gestures, so one that has not ended in time is killed. True if it was.
+    @discardableResult
+    static func ensureEnded(_ pid: pid_t, within limit: TimeInterval = 2) -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + limit
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            if kill(pid, 0) != 0 { return false }
+            usleep(20_000)
+        }
+        guard kill(pid, 0) == 0 else { return false }
+        logger.error("Dock \(pid) did not end when asked, killing it")
+        kill(pid, SIGKILL)
+        return true
+    }
+
     /// The Dock only rereads these keys at launch. launchd restarts it.
     fileprivate static func killDock() throws {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").map(\.processIdentifier)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
         process.arguments = ["Dock"]
@@ -285,6 +299,7 @@ enum NativeDock {
         }
         process.waitUntilExit()
         if process.terminationStatus == 0 {
+            for pid in running where pid > 0 { ensureEnded(pid) }
             logger.info("killall Dock: ok")
             return
         }
@@ -301,14 +316,10 @@ enum NativeDock {
     /// True when the current values are the ones `hide()` writes.
     static func looksHidden() -> Bool {
         guard case .bool(true)? = try? read("autohide") else { return false }
-        return number("autohide-delay") == hiddenDelay && number("autohide-time-modifier") == hiddenSlide
-    }
-
-    private static func number(_ key: String) -> Double? {
-        switch try? read(key) {
-        case .real(let value)?: return value
-        case .integer(let value)?: return Double(value)
-        default: return nil
+        switch try? read("autohide-delay") {
+        case .real(let delay)?: return delay == hiddenDelay
+        case .integer(let delay)?: return Double(delay) == hiddenDelay
+        default: return false
         }
     }
 
@@ -428,15 +439,14 @@ enum NativeDock {
         do {
             try write("autohide", .bool(true))
             try write("autohide-delay", .real(hiddenDelay))
-            try write("autohide-time-modifier", .real(hiddenSlide))
             try synchronize()
             try restartDock()
             guard looksHidden() else {
-                throw Failure.verify(touchedKeys.map { "\($0) = \(String(describing: try? read($0)))" }.joined(separator: ", "))
+                throw Failure.verify("autohide = \(String(describing: try? read("autohide"))), autohide-delay = \(String(describing: try? read("autohide-delay")))")
             }
             backup.state = .hidden
             try writeBackup(backup)
-            logger.info("hide: done, verified \(touchedKeys.joined(separator: ", "), privacy: .public)")
+            logger.info("hide: done, verified autohide = true and autohide-delay = \(hiddenDelay, format: .fixed(precision: 0))")
         } catch {
             logger.error("hide: failed (\(error.localizedDescription, privacy: .public)), rolling back")
             do {
