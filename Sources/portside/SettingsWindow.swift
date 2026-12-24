@@ -1,4 +1,5 @@
 import Combine
+import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -23,6 +24,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     var onKeyFocusChanged: ((Bool) -> Void)?
     /// A screen's visible frame minus the pinned dock (`DockReservation`).
     var usableFrame: ((NSScreen) -> NSRect)?
+
+    private static let log = Logger(subsystem: "com.james.portside", category: "Settings")
 
     private let dockModel: DockModel
     private let layout: DockLayout
@@ -73,9 +76,25 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         navigation.open(entry)
     }
 
+    /// Builds and lays out the window without showing it. That is most of what
+    /// the first open waits for, so it is done once launch has settled.
+    func prepare() {
+        guard window == nil else { return }
+        let started = ContinuousClock.now
+        let window = makeWindow()
+        self.window = window
+        placeCentered(window)
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        Self.log.info("timing: prepared in \(started.duration(to: .now).description, privacy: .public)")
+    }
+
     func show() {
+        let started = ContinuousClock.now
+        let isFirst = self.window == nil
         let window = self.window ?? makeWindow()
         self.window = window
+        let built = ContinuousClock.now
         // Re-center whenever the window was closed or miniaturized so it
         // always opens in the same place (primary screen, dead center).
         // Cursor-screen centering drifted when Settings was opened from
@@ -94,7 +113,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                 self.placeCentered(window, size: window.frame.size)
             }
         }
-        launchAtLogin.refresh()
+        launchAtLogin.refreshInBackground()
         trash.refresh(reason: "Settings opened")
         if let front = NSWorkspace.shared.frontmostApplication, front != .current {
             previousApp = front
@@ -135,6 +154,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // activate() is cooperative and the system can decline it. The
         // window must still come up on top, where one click makes it key.
         window.orderFrontRegardless()
+        let ordered = ContinuousClock.now
+        DispatchQueue.main.async {
+            Self.log.info("timing: open (first: \(isFirst)) window built \(started.duration(to: built).description, privacy: .public), on screen \(started.duration(to: ordered).description, privacy: .public), responsive \(started.duration(to: .now).description, privacy: .public)")
+        }
         // The toolbar attaches during the first layout and adds its height
         // below the placed frame; center again with the real size.
         DispatchQueue.main.async { [weak self, weak window] in
@@ -482,6 +505,7 @@ struct SettingsView: View {
                 }
                 .formStyle(.grouped)
                 .environment(\.settingsHighlight, navigation.highlight)
+                .environment(\.openPortsideStyle) { navigation.open(SettingsSearchEntry(.appearance, "Portside style", "Portside style", "")) }
                 .onChange(of: navigation.scrollRequest) {
                     guard let target = navigation.scrollTarget else { return }
                     // A pane just switched to needs a moment to lay out.
@@ -1032,7 +1056,7 @@ private struct DockSettings: View {
                             }
                         }
                     }
-                    activityToggle(\.working, .working, "Working", "The app is busy. Choose which apps by right-clicking them in the dock.")
+                    activityToggle(\.working, .working, "Working", "The app is busy. To choose which apps, right-click one in the dock, then Options.")
                 }
             }
         }
@@ -1623,10 +1647,14 @@ private struct AppearanceSettings: View {
                         }
                     }
                 }
-                SettingsFoldRow("Background", symbol: "square.fill.on.square.fill", summary: backgroundSummary, open: $backgroundOpen)
+                SettingsFoldRow("Portside style", symbol: "paintbrush", summary: backgroundSummary, open: $backgroundOpen)
             }
 
             if backgroundOpen {
+                Section {
+                    PortsideStylePreview(look: dockModel.look)
+                    Text("One look for everything Portside draws: the dock, its labels and menus, groups, the menu bar shape, the Portside Bar, Command Center and the App Switcher. The Top Notch stays black to match your Mac's notch.").helperStyle()
+                }
                 DockBackgroundEditor(
                     background: dockModel.background,
                     update: { persist, change in dockModel.updateBackground(persist: persist, change) },

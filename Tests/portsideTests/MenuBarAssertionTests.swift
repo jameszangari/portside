@@ -524,6 +524,26 @@ final class MenuBarAssertionTests: XCTestCase {
         XCTAssertTrue(show.nowHiddenByUs.isEmpty)
     }
 
+    /// ChatGPT's entry listed only a program it had once started, so its own
+    /// icon stayed on the bar with the switch off.
+    func testNativeListAddsAnAppsOwnIconWhenItIsNotListed() throws {
+        let stray: [String: Any] = ["adhocBinary": ["_0": ["relative": "file:///tmp/other"]]]
+        func record(_ icons: [[String: Any]]) -> [String: Any] {
+            ["isAllowed": true, "location": ["bundle": ["_0": "Com.Example.Chat"]], "menuItemLocations": icons]
+        }
+        func icons(_ list: [Any]) throws -> [[String: Any]] {
+            try XCTUnwrap((list[0] as? [String: Any])?["menuItemLocations"] as? [[String: Any]])
+        }
+        let hide = MenuBarNativeList.applying(list: [record([stray])], hide: ["com.example.chat"], previouslyHiddenByUs: [])
+        XCTAssertEqual(try icons(hide.list).count, 2)
+        XCTAssertEqual((try icons(hide.list)[1]["bundle"] as? [String: Any])?["_0"] as? String, "Com.Example.Chat")
+        XCTAssertEqual((hide.list[0] as? [String: Any])?["isAllowed"] as? Bool, false)
+        let again = MenuBarNativeList.applying(list: hide.list, hide: ["com.example.chat"], previouslyHiddenByUs: hide.nowHiddenByUs)
+        XCTAssertFalse(again.changed, "added once")
+        let alone = MenuBarNativeList.applying(list: [record([stray])], hide: [], previouslyHiddenByUs: [])
+        XCTAssertFalse(alone.changed, "an app that is not hidden is left as it is")
+    }
+
     func testNewItemsFirstLookOnlyLearns() {
         let first = MenuBarNewItems.arrivals(drawn: ["a.a", "com.apple.x", "me"], known: nil, saved: ["z.z"], portside: "me")
         XCTAssertEqual(first.known, ["a.a", "z.z"])
@@ -846,30 +866,19 @@ final class MenuBarAssertionTests: XCTestCase {
     func testLookDefaultsAndClamps() throws {
         let fresh = try JSONDecoder().decode(MenuBarLook.self, from: Data("{}".utf8))
         XCTAssertEqual(fresh, MenuBarLook())
-        let wild = try JSONDecoder().decode(MenuBarLook.self, from: Data(#"{"barCornerRadius":900,"barIconSize":1,"controlIcon":"nope"}"#.utf8))
-        XCTAssertEqual(wild.barCornerRadius, MenuBarLook.cornerRange.upperBound)
+        let wild = try JSONDecoder().decode(MenuBarLook.self, from: Data(#"{"barIconSize":1,"controlIcon":"nope"}"#.utf8))
         XCTAssertEqual(wild.barIconSize, MenuBarLook.iconSizeRange.lowerBound)
         XCTAssertEqual(wild.controlIcon, .eye)
     }
 
-    func testPanelLookFollowsTheChosenStyle() {
-        let dock = DockLook(cornerRadius: 20)
+    func testPanelLookIsTheSharedStyle() {
+        var dock = DockLook(cornerRadius: 20)
+        dock.background.style = .solid
         var look = MenuBarLook()
-        XCTAssertEqual(look.barStyle, .menuBar)
-        XCTAssertNil(look.panelLook(dock: dock).dock, "no menu bar shape: system material")
-        look.shape = .full
-        look.background.style = .solid
-        look.cornerRadius = 8
-        XCTAssertEqual(look.panelLook(dock: dock).dock?.background, look.background, "follows the menu bar")
-        XCTAssertEqual(look.panelLook(dock: dock).cornerRadius, 8)
-        look.barStyle = .system
-        XCTAssertNil(look.panelLook(dock: dock).dock, "system material")
-        look.barStyle = .dock
-        XCTAssertEqual(look.panelLook(dock: dock).dock, dock)
+        look.barIconSize = 30
+        XCTAssertEqual(look.panelLook(dock: dock).dock, dock.overWindows())
         XCTAssertEqual(look.panelLook(dock: dock).cornerRadius, 20)
-        look.barStyle = .custom
-        look.barBackground.style = .solid
-        XCTAssertEqual(look.panelLook(dock: dock).dock?.background.style, .solid)
+        XCTAssertEqual(look.panelLook(dock: dock).iconSize, 30)
     }
 
     func testRemovedControlStillCountsAsOnScreenAndHasNoSymbol() {
@@ -883,15 +892,15 @@ final class MenuBarAssertionTests: XCTestCase {
         XCTAssertNil(surface.controlFrame, "a removed control anchors nothing")
     }
 
-    func testLookReadsOlderSolidFills() throws {
-        let old = Data(#"{"fill":{"opacity":0.4},"barFill":{"opacity":0.7}}"#.utf8)
+    /// Backgrounds the menu bar used to keep for itself are dropped; the rest stays.
+    func testLookSkipsItsOldBackgrounds() throws {
+        let old = Data(#"{"fill":{"opacity":0.4},"barStyle":"custom","background":{"style":"solid"},"cornerRadius":3,"shape":"pills","shadow":true}"#.utf8)
         let look = try JSONDecoder().decode(MenuBarLook.self, from: old)
-        XCTAssertEqual(look.background.style, .solid)
-        XCTAssertEqual(look.background.solid.opacity, 0.4)
-        XCTAssertEqual(look.barBackground.style, .solid)
-        XCTAssertEqual(look.barBackground.solid.opacity, 0.7)
-        let fresh = try JSONDecoder().decode(MenuBarLook.self, from: Data("{}".utf8))
-        XCTAssertEqual(fresh.background.style, .glass)
+        XCTAssertEqual(look.shape, .pills)
+        XCTAssertTrue(look.shadow)
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(look)) as? [String: Any]
+        XCTAssertNil(saved?["background"])
+        XCTAssertNil(saved?["barStyle"])
     }
 
     func testLayoutMoveRevealsOnTheRealBarEvenInPortsideBarMode() async {
@@ -933,6 +942,39 @@ final class MenuBarAssertionTests: XCTestCase {
         XCTAssertEqual(look.controlSymbol(hidden: false, exists: all), "bolt", "no filled form")
         look.customSymbol = "gone"
         XCTAssertEqual(look.controlSymbol(hidden: true, exists: all), "eye.slash", "a symbol from a newer macOS falls back")
+    }
+
+    func testSuggestedIconsSwapWhileItemsShow() {
+        var look = MenuBarLook()
+        look.controlIcon = .symbol
+        look.customSymbol = "curtains.closed"
+        XCTAssertEqual(look.controlSymbol(hidden: true), "curtains.closed")
+        XCTAssertEqual(look.controlSymbol(hidden: false), "curtains.open")
+        XCTAssertEqual(look.controlSymbol(hidden: false, exists: { $0 == "curtains.closed" }), "curtains.closed", "no open form on this macOS")
+    }
+
+    func testEverySuggestedIconExists() {
+        for choice in MenuBarIconChoice.all {
+            for name in [choice.hidden, choice.shown] {
+                XCTAssertNotNil(NSImage(systemSymbolName: name, accessibilityDescription: nil), name)
+            }
+        }
+        XCTAssertTrue(MenuBarIconChoice.groups.allSatisfy { $0.choices.count == 8 }, "one full row each")
+    }
+
+    func testIconsSavedByEarlierBuildsAreMarkedInThePicker() {
+        var look = MenuBarLook()
+        for icon in [MenuBarControlIcon.eye, .chevron, .dots, .grid] {
+            look.controlIcon = icon
+            XCTAssertNotNil(look.pickedSymbol.flatMap(MenuBarIconChoice.choice), icon.rawValue)
+        }
+        look.controlIcon = .off
+        XCTAssertNil(look.pickedSymbol)
+    }
+
+    func testIconSearchPutsNamedSuggestionsFirst() {
+        XCTAssertEqual(MenuBarIconChoice.search("door", catalog: ["door.garage.closed", "door.left.hand.closed"]),
+                       ["door.left.hand.closed", "door.garage.closed"])
     }
 
     func testUploadedIconIsShrunkAndClassified() throws {

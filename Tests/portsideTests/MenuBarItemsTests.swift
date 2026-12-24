@@ -297,6 +297,18 @@ final class MenuBarItemsTests: XCTestCase {
         XCTAssertEqual(after.items.map(\.ordinal), [2], "an invalidated sweep is not reused")
     }
 
+    func testTheBarOpensFromTheLastSweepHoweverOld() async {
+        let sweeps = Sweeps()
+        let cache = MenuBarSnapshotCache(freshFor: 0, sweep: Self.swept(sweeps))
+        let first = await cache.latest()
+        XCTAssertEqual(first.items.map(\.ordinal), [1], "waits only when there is nothing yet")
+        try? await Task.sleep(for: .milliseconds(50))
+        await cache.invalidate()
+        let again = await cache.latest()
+        XCTAssertEqual(again.items.map(\.ordinal), [1])
+        XCTAssertEqual(sweeps.value, 1, "asked nobody")
+    }
+
     func testSnapshotCacheNeverKeepsADeniedSweepAndRunsOneAtATime() async {
         let sweeps = Sweeps()
         let denied = MenuBarSnapshotCache { _ = sweeps.next(); return .denied }

@@ -88,6 +88,25 @@ struct MenuBarArrangementStore {
     }
 }
 
+/// The one order the layout editor and the Portside Bar both show. Pure.
+enum MenuBarSavedOrder {
+    /// Saved apps first, in saved order; the rest after them as they came.
+    static func sorted(_ bundles: [String], saved: [String]) -> [String] {
+        let present = Set(bundles)
+        var seen = Set<String>()
+        return (saved.filter(present.contains) + bundles).filter { seen.insert($0).inserted }
+    }
+
+    /// `current` with the apps in `moved` put in that order, in the places
+    /// those apps already held, so apps not shown keep theirs.
+    static func merging(_ moved: [String], into current: [String]) -> [String] {
+        let members = Set(current)
+        var next = moved.filter(members.contains).makeIterator()
+        let taking = Set(moved)
+        return current.map { taking.contains($0) ? next.next() ?? $0 : $0 }
+    }
+}
+
 /// Turns a desired left-to-right order into new weights for the position
 /// table. Pure. A weight is an item's distance from the trailing edge, so a
 /// bigger weight sits further left. Only the existing numbers are reshuffled,
@@ -301,6 +320,18 @@ enum MenuBarNativeList {
         ((record["location"] as? [String: Any])?["bundle"] as? [String: Any])?["_0"] as? String
     }
 
+    /// macOS files an icon under whichever app started its program, and the
+    /// switch covers only the icons filed there. An app can end up listing just
+    /// a program it once ran (ChatGPT listed a Portside test build), so turning
+    /// it off left its own icon on the bar. Nil when its own icon is listed.
+    static func listingOwnIcon(_ record: [String: Any]) -> [String: Any]? {
+        guard let id = bundle(ofRecord: record), let icons = record["menuItemLocations"] as? [[String: Any]],
+              !icons.contains(where: { (($0["bundle"] as? [String: Any])?["_0"] as? String)?.lowercased() == id.lowercased() }) else { return nil }
+        var next = record
+        next["menuItemLocations"] = icons + [["bundle": ["_0": id]]]
+        return next
+    }
+
     static func applying(list: [Any], hide: Set<String>, previouslyHiddenByUs: Set<String>) -> Result {
         var out = list
         var changed = false
@@ -309,6 +340,11 @@ enum MenuBarNativeList {
         for (index, entry) in list.enumerated() {
             guard var record = entry as? [String: Any], let id = bundle(ofRecord: record)?.lowercased(), let allowed = record["isAllowed"] as? Bool else { continue }
             seen.insert(id)
+            if hide.contains(id), let fixed = listingOwnIcon(record) {
+                record = fixed
+                out[index] = record
+                changed = true
+            }
             if hide.contains(id), allowed {
                 record["isAllowed"] = false
                 ours.insert(id)

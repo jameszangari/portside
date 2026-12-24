@@ -263,6 +263,7 @@ final class TrashController: ObservableObject {
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.addItem(ClosureMenuItem("Open") { [weak self] in self?.open() })
+        menu.addItem(.separator())
         let empty = ClosureMenuItem("Empty Trash") { [weak self] in self?.emptyTrash() }
         empty.isEnabled = state == .full
         menu.addItem(empty)

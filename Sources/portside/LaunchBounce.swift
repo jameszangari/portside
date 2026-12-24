@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import SwiftUI
 import os.log
 
 /// Native-style launch bounce for pinned app tiles in the strip (any edge)
@@ -9,7 +10,8 @@ import os.log
 /// The dock panel has only a few points of room above the icons, so a
 /// SwiftUI offset would clip. Instead the bouncing icon is drawn in its own
 /// click-through window sitting over the tile, and the tile hides its icon
-/// while that window is up. The tile keeps its slot and its click target, so
+/// and badge while that window is up (the badge is drawn into the bouncing
+/// icon, so the two move as one). The tile keeps its slot and its click target, so
 /// neighbors never move.
 ///
 /// With magnification on, a strip tile bounces at its magnified size and
@@ -24,7 +26,7 @@ import os.log
 /// tile subscribes to; the window is the portal content.
 final class LaunchBouncer: ObservableObject {
     /// Key of the tile that is bouncing (`BounceTarget.key`). The tile hides
-    /// its icon while set.
+    /// its icon and badge while set.
     @Published private(set) var bouncingID: String?
 
     /// What bounces: where its icon is on screen, and which window level the
@@ -61,6 +63,8 @@ final class LaunchBouncer: ObservableObject {
     var magnifiedDrawSize: (() -> CGFloat)?
     var magnifiedReach: (() -> CGFloat)?
     var magnifyMotion: (() -> MagnifyMotion?)?
+    /// Badge text the app's tile shows right now (nil: none, or badges off).
+    var badgeText: ((PinnedApp) -> String?)?
     private let window: NSPanel
     private let iconLayer = CALayer()
     private let logger = Logger(subsystem: "com.james.portside", category: "LaunchBounce")
@@ -77,6 +81,8 @@ final class LaunchBouncer: ObservableObject {
     private var peak: CGFloat = 0
     /// Size the icon bitmap was drawn for.
     private var renderedSize: CGFloat = 0
+    /// Badge drawn into the icon bitmap, nil for none.
+    private var renderedBadge: BounceBadge?
     private var startedAt: CFTimeInterval = 0
     /// Layer time the bounce animation began, so a shortened copy keeps its phase.
     private var animationBegin: CFTimeInterval = 0
@@ -370,6 +376,18 @@ final class LaunchBouncer: ObservableObject {
         tilesChanged()
     }
 
+    /// A badge or a badge setting changed. Redraws the bouncing icon if its
+    /// own badge is different now; the bounce keeps going.
+    func badgesChanged() {
+        guard let app, currentBadge(for: app) != renderedBadge else { return }
+        renderIcon()
+    }
+
+    private func currentBadge(for app: PinnedApp) -> BounceBadge? {
+        guard let text = badgeText?(app), !text.isEmpty else { return nil }
+        return BounceBadge(text: text, style: dockModel.badgeStyle)
+    }
+
     /// Draws the icon at exactly the tile's pixel size with high quality
     /// interpolation, like the tile's own SwiftUI image. Letting the layer
     /// scale the large cached bitmap itself (bilinear) looked slightly
@@ -377,32 +395,42 @@ final class LaunchBouncer: ObservableObject {
     /// the tile.
     /// While magnification is on, a strip tile can grow, so its icon is
     /// drawn at the magnified size and the layer scales it down (trilinear).
+    /// The badge goes into the same bitmap, laid out for the tile's size and
+    /// scaled with it, as the magnifier does.
     private func renderIcon() {
         guard let app, let target else { return }
         let source = IconCache.shared.icon(for: app.url)
         let scale = DockScreen.backingScale
         let magnified = Self.isGridKey(target.key) ? 0 : (magnifiedDrawSize?() ?? 0)
         renderedSize = max(tileSize, magnified)
+        renderedBadge = currentBadge(for: app)
         let pixels = Int((renderedSize * scale).rounded())
-        var image: Any = source
-        if pixels > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
-           let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
-                                   space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
-            context.interpolationQuality = .high
-            NSGraphicsContext.saveGraphicsState()
-            let graphics = NSGraphicsContext(cgContext: context, flipped: false)
-            graphics.imageInterpolation = .high
-            NSGraphicsContext.current = graphics
-            source.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
-            NSGraphicsContext.restoreGraphicsState()
-            if let bitmap = context.makeImage() { image = bitmap }
-        }
+        let image: Any = Self.bitmap(icon: source, badge: renderedBadge, tileSize: tileSize, pixels: pixels) ?? source
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         iconLayer.contents = image
         iconLayer.contentsScale = scale
         iconLayer.minificationFilter = renderedSize > tileSize ? .trilinear : .linear
         CATransaction.commit()
+    }
+
+    /// The icon with its badge on top, as a square `pixels` wide.
+    static func bitmap(icon: NSImage, badge: BounceBadge?, tileSize: CGFloat, pixels: Int) -> CGImage? {
+        guard pixels > 0, tileSize > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        let bounds = NSRect(x: 0, y: 0, width: pixels, height: pixels)
+        NSGraphicsContext.saveGraphicsState()
+        let graphics = NSGraphicsContext(cgContext: context, flipped: false)
+        graphics.imageInterpolation = .high
+        NSGraphicsContext.current = graphics
+        icon.draw(in: bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        if let badge, let overlay = badge.image(tileSize: tileSize, pixels: pixels) {
+            context.draw(overlay, in: bounds)
+        }
+        return context.makeImage()
     }
 
     // MARK: - Stop
@@ -455,6 +483,24 @@ final class LaunchBouncer: ObservableObject {
         }
         // Last, with all state cleared, so the callback can start anything.
         ended?(landed)
+    }
+}
+
+/// The badge a bouncing icon carries.
+struct BounceBadge: Equatable {
+    let text: String
+    let style: BadgeStyle
+
+    /// The tile's own badge view on a clear square the size of the icon.
+    /// Main thread only, like the rest of the bounce.
+    fileprivate func image(tileSize: CGFloat, pixels: Int) -> CGImage? {
+        MainActor.assumeIsolated {
+            let renderer = ImageRenderer(content: Color.clear
+                .frame(width: tileSize, height: tileSize)
+                .dockBadge(text, iconSize: tileSize, style: style))
+            renderer.scale = CGFloat(pixels) / tileSize
+            return renderer.cgImage
+        }
     }
 }
 

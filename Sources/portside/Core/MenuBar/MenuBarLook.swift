@@ -31,21 +31,6 @@ enum MenuBarControlIcon: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum MenuBarBarStyle: String, Codable, CaseIterable, Identifiable {
-    /// The menu bar's own background and corners, so one look styles both.
-    case menuBar
-    case system, dock, custom
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .menuBar: "Match Menu Bar"
-        case .system: "System"
-        case .dock: "Match Dock"
-        case .custom: "Custom"
-        }
-    }
-}
-
 /// The outline drawn behind the real menu bar.
 enum MenuBarShape: String, Codable, CaseIterable, Identifiable {
     case none, full, notch, pills
@@ -61,6 +46,7 @@ enum MenuBarShape: String, Codable, CaseIterable, Identifiable {
 }
 
 /// Saved in dock.json under `menuBarTriggers.look`. Every key is optional.
+/// Backgrounds and corners are not here: they come from `PortsideStyle`.
 struct MenuBarLook: Codable, Equatable {
     static let cornerRange: ClosedRange<Double> = 0...28
     static let iconSizeRange: ClosedRange<Double> = 16...32
@@ -72,14 +58,8 @@ struct MenuBarLook: Codable, Equatable {
     var customImage: String?
     /// Drawn in the menu bar's own color, like a system icon.
     var customImageIsTemplate = true
-    var barStyle = MenuBarBarStyle.menuBar
-    var barBackground = DockBackground()
-    var barCornerRadius = 10.0
     var barIconSize = 22.0
     var shape = MenuBarShape.none
-    var background = DockBackground()
-    /// Past half the bar's height a shape is a full pill.
-    var cornerRadius = 14.0
     var shadow = false
     /// Animates the menu bar's background while music plays.
     var visualizer = MenuBarVisualizerSettings()
@@ -87,17 +67,7 @@ struct MenuBarLook: Codable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case controlIcon, customSymbol, customImage, customImageIsTemplate, barStyle, barBackground, barCornerRadius, barIconSize, shape, background, cornerRadius, shadow, visualizer
-    }
-
-    /// Earlier builds saved a solid color only.
-    private enum LegacyKeys: String, CodingKey { case barFill, fill }
-
-    private static func solid(_ fill: SolidBackground) -> DockBackground {
-        var background = DockBackground()
-        background.style = .solid
-        background.solid = fill
-        return background
+        case controlIcon, customSymbol, customImage, customImageIsTemplate, barIconSize, shape, shadow, visualizer
     }
 
     init(from decoder: Decoder) throws {
@@ -106,16 +76,8 @@ struct MenuBarLook: Codable, Equatable {
         customSymbol = try? c.decodeIfPresent(String.self, forKey: .customSymbol)
         customImage = try? c.decodeIfPresent(String.self, forKey: .customImage)
         customImageIsTemplate = c.value(.customImageIsTemplate, or: true)
-        barStyle = c.value(.barStyle, or: MenuBarBarStyle.menuBar)
-        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
-        let oldBar = (try? legacy.decodeIfPresent(SolidBackground.self, forKey: .barFill)).flatMap { $0 }
-        barBackground = c.value(.barBackground, or: oldBar.map(Self.solid) ?? DockBackground())
-        barCornerRadius = c.value(.barCornerRadius, or: 10.0)
         barIconSize = c.value(.barIconSize, or: 22.0)
         shape = c.value(.shape, or: MenuBarShape.none)
-        let oldFill = (try? legacy.decodeIfPresent(SolidBackground.self, forKey: .fill)).flatMap { $0 }
-        background = c.value(.background, or: oldFill.map(Self.solid) ?? DockBackground())
-        cornerRadius = c.value(.cornerRadius, or: 14.0)
         shadow = c.value(.shadow, or: false)
         visualizer = c.value(.visualizer, or: MenuBarVisualizerSettings())
         self = sanitized
@@ -123,18 +85,19 @@ struct MenuBarLook: Codable, Equatable {
 
     var sanitized: MenuBarLook {
         var copy = self
-        copy.barCornerRadius = min(max(barCornerRadius, Self.cornerRange.lowerBound), Self.cornerRange.upperBound)
-        copy.cornerRadius = min(max(cornerRadius, Self.cornerRange.lowerBound), Self.cornerRange.upperBound)
         copy.barIconSize = min(max(barIconSize, Self.iconSizeRange.lowerBound), Self.iconSizeRange.upperBound)
         copy.visualizer = visualizer.sanitized
         return copy
     }
 
-    /// The SF Symbol to draw. A chosen symbol fills in while the items show,
-    /// when it has a filled form. Nil means no symbol: an image, or no icon.
+    /// The SF Symbol to draw. While the items show, a suggested symbol swaps
+    /// for its open form and any other fills in, when it has a filled form. Nil means no symbol: an image, or no icon.
     func controlSymbol(hidden: Bool, exists: (String) -> Bool = { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }) -> String? {
         guard controlIcon == .symbol else { return controlIcon.symbol(hidden: hidden) }
         guard let customSymbol, exists(customSymbol) else { return MenuBarControlIcon.eye.symbol(hidden: hidden) }
+        if let choice = MenuBarIconChoice.choice(for: customSymbol) {
+            return !hidden && exists(choice.shown) ? choice.shown : customSymbol
+        }
         let filled = customSymbol + ".fill"
         return !hidden && !customSymbol.hasSuffix(".fill") && exists(filled) ? filled : customSymbol
     }
@@ -149,20 +112,9 @@ struct MenuBarLook: Codable, Equatable {
         return NSImage(systemSymbolName: name, accessibilityDescription: description)
     }
 
-    /// How the Portside Bar draws, given the Dock's current look.
+    /// How the Portside Bar draws, given Portside's current look.
     func panelLook(dock: DockLook) -> MenuBarOverflowPanel.Look {
-        switch barStyle {
-        case .menuBar:
-            // With no menu bar shape there is no background to share.
-            guard shape != .none else { return .init(dock: nil, cornerRadius: barCornerRadius, iconSize: barIconSize) }
-            return .init(dock: DockLook(background: background, cornerRadius: cornerRadius), cornerRadius: cornerRadius, iconSize: barIconSize)
-        case .system:
-            return .init(dock: nil, cornerRadius: barCornerRadius, iconSize: barIconSize)
-        case .dock:
-            return .init(dock: dock, cornerRadius: dock.cornerRadius, iconSize: barIconSize)
-        case .custom:
-            return .init(dock: DockLook(background: barBackground, cornerRadius: barCornerRadius), cornerRadius: barCornerRadius, iconSize: barIconSize)
-        }
+        .init(dock: dock.overWindows(), cornerRadius: dock.cornerRadius, iconSize: barIconSize)
     }
 }
 
@@ -333,6 +285,7 @@ final class MenuBarStyleOverlay {
     }
 
     private var look = MenuBarLook()
+    private var dock = PortsideStyle.source()
     /// Music plays: the shape-while-playing override applies.
     private var musicPlaying = false
     private var playback: AnyCancellable?
@@ -346,7 +299,7 @@ final class MenuBarStyleOverlay {
         if musicPlaying, let playing = look.visualizer.playingLook {
             return (DockLook(background: playing.background, cornerRadius: playing.cornerRadius), playing.shadow)
         }
-        return (DockLook(background: look.background, cornerRadius: look.cornerRadius), look.shadow)
+        return (dock, look.shadow)
     }
     private var panels: [NSPanel] = []
     private var models: [MenuBarStyleModel] = []
@@ -359,7 +312,7 @@ final class MenuBarStyleOverlay {
     private var lastMenus: (pid: pid_t, end: CGFloat)?
     private static let pillRefresh: TimeInterval = 1.5
 
-    func apply(_ next: MenuBarLook) {
+    func apply(_ next: MenuBarLook, dock: DockLook) {
         if playback == nil {
             playback = MenuBarMusicPlayback.shared.$isPlaying.removeDuplicates().dropFirst().sink { [weak self] playing in
                 MainActor.assumeIsolated { self?.setMusicPlaying(playing) }
@@ -368,6 +321,7 @@ final class MenuBarStyleOverlay {
         }
         let before = shape
         look = next
+        self.dock = dock
         let changedShape = shape != before
         if changedShape || observers.isEmpty { rewatch() }
         refresh()

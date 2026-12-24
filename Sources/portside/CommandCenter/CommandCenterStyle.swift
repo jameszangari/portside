@@ -1,57 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Which of Portside's looks Command Center wears.
-enum CommandCenterStyle: String, Codable, CaseIterable, Sendable {
-    case dock, menuBar, system
-
-    var title: String {
-        switch self {
-        case .dock: return "Match Dock"
-        case .menuBar: return "Match Menu Bar"
-        case .system: return "System"
-        }
-    }
-
-    static let largestCorner: CGFloat = 28
-
-    /// The background to draw, nil for plain system glass. A menu bar without
-    /// a shape has no background to share, so that is system glass too.
-    func look(dock: DockLook, menuBar: MenuBarLook) -> DockLook? {
-        var look: DockLook
-        switch self {
-        case .dock: look = dock
-        case .menuBar:
-            guard menuBar.shape != .none else { return nil }
-            look = dock
-            look.background = menuBar.background
-            look.cornerRadius = menuBar.cornerRadius
-        case .system: return nil
-        }
-        look.cornerRadius = min(look.cornerRadius, Self.largestCorner)
-        // The panel opens over other windows: a see-through color needs a blur
-        // or their text shows between the results.
-        if look.background.style == .solid, look.background.solid.opacity < 0.95 { look.background.solid.blur = true }
-        return look
-    }
-}
-
-/// The panel's background: the shared Dock background with the shade the
-/// group and stack grids put under their text, or system glass.
-struct CommandCenterBackground: ViewModifier {
-    let look: DockLook?
-
-    static func cornerRadius(_ look: DockLook?) -> CGFloat { look?.cornerRadius ?? CommandCenterLayout.cornerRadius }
-
-    func body(content: Content) -> some View {
-        if let look {
-            content.dockTextScrim(look).dockBackground(look)
-        } else {
-            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: CommandCenterLayout.cornerRadius, style: .continuous))
-        }
-    }
-}
-
 // MARK: - Hover
 
 /// What the pointer is on. Kept apart from the selection, so the keyboard

@@ -55,10 +55,10 @@ struct MenuBarPlayingLook: Codable, Equatable {
     init() {}
 
     /// Starts from the usual look, so turning it on changes nothing yet.
-    init(from look: MenuBarLook) {
-        background = look.background
-        cornerRadius = look.cornerRadius
-        shadow = look.shadow
+    init(from dock: DockLook, shadow: Bool) {
+        background = dock.background
+        cornerRadius = dock.cornerRadius
+        self.shadow = shadow
     }
 
     private enum CodingKeys: String, CodingKey { case background, cornerRadius, shadow }

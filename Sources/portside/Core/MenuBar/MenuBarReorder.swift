@@ -12,6 +12,9 @@ struct MenuBarSlot: Equatable, Identifiable, Sendable {
     let maxX: Double
     let midY: Double
     let reachable: Bool
+    /// Whether macOS draws it now. Nil when that cannot be read. A hidden
+    /// item still reports a frame, so a position alone proves nothing.
+    var isDrawn: Bool?
 
     var id: String { item.id }
 }
@@ -70,6 +73,56 @@ enum MenuBarLayoutRules {
     }
 }
 
+/// What macOS draws, as slots: Apple's own items and Portside's icon, which
+/// the per-app sweep cannot list, and which of the others are on the bar. Pure.
+enum MenuBarDrawnSlots {
+    static let extraPrefix = "com.apple.menuextra."
+    /// macOS keeps these two at the right end whatever is dragged.
+    static let fixed: Set<String> = ["apple.clock", "apple.controlcenter"]
+
+    static func merge(_ slots: [MenuBarSlot], drawn: [MenuBarDrawnOwners.Item], display: CGRect, own: pid_t, ownBundle: String) -> [MenuBarSlot] {
+        // Every display and Space has its own copy of the bar.
+        let main = drawn.filter { display.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+        let items = (main.isEmpty ? drawn : main).filter { !$0.frame.isEmpty }
+        guard !items.isEmpty else { return slots }
+        let pids = Set(items.map(\.pid))
+        var result = slots.map { slot in
+            var next = slot
+            next.isDrawn = pids.contains(slot.item.pid)
+            return next
+        }
+        var seen = Set(slots.map(\.id))
+        // Portside's menu bar icon stays at the left end, so with the logo on
+        // the bar too, the logo is the one that can be placed.
+        let logo = items.filter { $0.pid == own }.map(\.frame.minX).max()
+        for drawn in items.sorted(by: { $0.frame.minX < $1.frame.minX }) {
+            if drawn.pid == own, drawn.frame.minX != logo { continue }
+            guard let item = drawn.pid == own ? portside(ownBundle) : drawn.identifier.flatMap({ apple($0, title: drawn.title) }),
+                  seen.insert(item.id).inserted else { continue }
+            result.append(MenuBarSlot(item: item, minX: drawn.frame.minX, maxX: drawn.frame.maxX, midY: drawn.frame.midY, reachable: true, isDrawn: true))
+        }
+        return result
+    }
+
+    private static func portside(_ bundle: String) -> MenuBarItem {
+        MenuBarItem(pid: getpid(), ownerBundleID: bundle.lowercased(), ownerName: "Portside", ordinal: 0, identifier: nil, title: "Portside", canPress: true)
+    }
+
+    /// An item Portside can hide keeps its section-map name; any other is
+    /// listed under its own identifier, so the editor matches the bar.
+    static func apple(_ identifier: String, title: String?) -> MenuBarItem? {
+        guard identifier.hasPrefix(extraPrefix) else { return nil }
+        let key = identifier.dropFirst(extraPrefix.count).lowercased().filter { $0.isLetter || $0.isNumber }
+        if key == "nowplaying" { return MenuBarSystemExtra.nowPlayingItem }
+        let names = ["volume": "sound", "displays": "display", "keyboardbrightness": "keyboard"]
+        if let known = MenuBarAssertionPlan.appleItems.first(where: { $0.bundle == "apple.\(names[key] ?? key)" }) {
+            return MenuBarItem(pid: 0, ownerBundleID: known.bundle, ownerName: known.title, ordinal: 0, identifier: nil, title: known.title, canPress: !fixed.contains(known.bundle))
+        }
+        let spoken = title?.components(separatedBy: ",").first.flatMap { $0.isEmpty ? nil : $0 } ?? key.capitalized
+        return MenuBarItem(pid: 0, ownerBundleID: identifier.lowercased(), ownerName: String(spoken.prefix(MenuBarItem.textLimit)), ordinal: 0, identifier: nil, title: String(spoken.prefix(MenuBarItem.textLimit)), canPress: false)
+    }
+}
+
 /// Reads item positions and performs one drag. The live one uses Accessibility
 /// and `CGEvent`; tests inject a fixture. Both calls block, so callers run them
 /// off the main actor.
@@ -92,20 +145,26 @@ struct AXMenuBarMover: MenuBarMover {
     func slots() -> [MenuBarSlot]? {
         guard source.isTrusted() else { return nil }
         let deadline = Date().addingTimeInterval(AXMenuBarItemSource.sweepDeadline)
-        var result: [MenuBarSlot] = []
-        for app in source.running() {
-            if Date() >= deadline { break }
-            guard case .found(let elements) = AXMenuBarItemSource.elements(pid: app.pid) else { continue }
-            for (ordinal, element) in elements.enumerated() {
+        // In parallel, so one slow app holds up only its own answer.
+        let apps = source.running()
+        var found = [[MenuBarSlot]](repeating: [], count: apps.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: apps.count) { index in
+            let app = apps[index]
+            guard Date() < deadline, case .found(let elements) = AXMenuBarItemSource.elements(pid: app.pid) else { return }
+            let slots = elements.enumerated().compactMap { ordinal, element -> MenuBarSlot? in
                 guard let item = AXMenuBarItemSource.read(element, pid: app.pid, bundleID: app.bundleID, name: app.name, ordinal: ordinal),
-                      let frame = Self.frame(of: element) else { continue }
-                result.append(MenuBarSlot(
+                      let frame = Self.frame(of: element) else { return nil }
+                return MenuBarSlot(
                     item: item, minX: frame.minX, maxX: frame.maxX, midY: frame.midY,
                     reachable: AXMenuBarItemSource.hitTestedCenter(of: element) != nil
-                ))
+                )
             }
+            lock.withLock { found[index] = slots }
         }
-        return result
+        let slots = found.flatMap { $0 }
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27, let drawn = MenuBarDrawnOwners.items() else { return slots }
+        return MenuBarDrawnSlots.merge(slots, drawn: drawn, display: CGDisplayBounds(CGMainDisplayID()), own: getpid(), ownBundle: Bundle.main.bundleIdentifier ?? "com.james.portside")
     }
 
     func drag(_ slot: MenuBarSlot, onto target: MenuBarSlot, side: MenuBarDropSide) -> Bool {
@@ -335,6 +394,14 @@ final class MenuBarReorderService: ObservableObject {
               let target = rows.first(where: { $0.id == targetID })?.slot else { return Message.stale }
         saveBaselineIfNeeded()
         return await perform(slot, onto: target, side: .before)
+    }
+
+    /// Like `place(_:before:)`, for the right end, where nothing follows.
+    func place(_ id: String, after targetID: String) async -> String? {
+        guard let slot = rows.first(where: { $0.id == id && $0.support.isMovable })?.slot,
+              let target = rows.first(where: { $0.id == targetID })?.slot else { return Message.stale }
+        saveBaselineIfNeeded()
+        return await perform(slot, onto: target, side: .after)
     }
 
     /// One drag of `slot` onto a side of a fixed marker, a Portside separator

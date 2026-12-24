@@ -35,19 +35,28 @@ struct StackTileView: View {
             .appKitContextMenu(edge: edge, hold: hold, magnifyID: stack.hoverID) {
                 let menu = NSMenu()
                 menu.autoenablesItems = false
-                menu.addItem(ClosureMenuItem("Open") { onOpen() })
+                // The native Dock's order for links and folders.
                 if stack.isLink {
-                    menu.addItem(.separator())
                     menu.addItem(ClosureMenuItem("Remove from Dock", onRemove))
+                    menu.addItem(.separator())
+                    menu.addItem(ClosureMenuItem("Open") { onOpen() })
                     return menu
                 }
-                menu.addItem(ClosureMenuItem("Show in Finder") { StackFinder.show(stack.url) })
                 if let dockModel {
-                    menu.addItem(.separator())
                     StackOptionsMenu.items(for: stack, dockModel: dockModel).forEach(menu.addItem)
+                    menu.addItem(.separator())
                 }
+                let options = NSMenuItem(title: "Options", action: nil, keyEquivalent: "")
+                let submenu = NSMenu()
+                submenu.autoenablesItems = false
+                submenu.addItem(ClosureMenuItem("Remove from Dock", onRemove))
+                submenu.addItem(ClosureMenuItem("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([stack.url])
+                })
+                options.submenu = submenu
+                menu.addItem(options)
                 menu.addItem(.separator())
-                menu.addItem(ClosureMenuItem("Remove from Dock", onRemove))
+                menu.addItem(ClosureMenuItem("Open \u{201C}\(stack.displayName)\u{201D}") { onOpen() })
                 return menu
             }
     }
@@ -168,27 +177,27 @@ enum StackFinder {
 /// menu and the open stack's `...` button (both AppKit, so checkbox items
 /// fire on the first click in the non-activating overlay).
 enum StackOptionsMenu {
+    private enum StackDisplay: String, Identifiable {
+        case folder = "Folder", stack = "Stack"
+        var id: String { rawValue }
+    }
+
     static func items(for stack: FolderStack, dockModel: DockModel) -> [NSMenuItem] {
         let id = stack.id
         // The tile may be older than the last change; read the live values.
         let stack = dockModel.stacks.first { $0.id == id } ?? stack
 
-        func submenu<Option: Identifiable & Equatable>(
+        func section<Option: Identifiable & Equatable>(
             _ title: String, _ options: [Option], current: Option, label: (Option) -> String,
             apply: @escaping (inout FolderStack, Option) -> Void
-        ) -> NSMenuItem {
-            let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            let menu = NSMenu()
-            menu.autoenablesItems = false
-            for option in options {
+        ) -> [NSMenuItem] {
+            [.sectionHeader(title: title)] + options.map { option in
                 let item = ClosureMenuItem(label(option)) {
                     dockModel.updateStack(id: id) { apply(&$0, option) }
                 }
                 item.state = option == current ? .on : .off
-                menu.addItem(item)
+                return item
             }
-            parent.submenu = menu
-            return parent
         }
         func toggle(_ title: String, _ isOn: Bool, _ apply: @escaping (inout FolderStack) -> Void) -> NSMenuItem {
             let item = ClosureMenuItem(title) { dockModel.updateStack(id: id, apply) }
@@ -196,13 +205,18 @@ enum StackOptionsMenu {
             return item
         }
 
-        return [
-            submenu("View as", StackViewMode.allCases, current: stack.view, label: \.title) { $0.view = $1 },
-            submenu("Sort by", StackSortMode.allCases, current: stack.sort, label: \.title) { $0.sort = $1 },
-            toggle("Folders First", stack.foldersFirst) { $0.foldersFirst.toggle() },
-            toggle("Show Hidden Files", stack.showHidden) { $0.showHidden.toggle() },
-            toggle("Display as Folder", stack.showAsFolder) { $0.showAsFolder.toggle() },
-        ]
+        // Headed sections like the native Dock's folder menu.
+        var items = section("Sort by", StackSortMode.allCases, current: stack.sort, label: \.title) { $0.sort = $1 }
+        items.append(.separator())
+        items += section("Display as", [StackDisplay.folder, .stack], current: stack.showAsFolder ? .folder : .stack, label: \.rawValue) {
+            $0.showAsFolder = $1 == .folder
+        }
+        items.append(.separator())
+        items += section("View content as", [StackViewMode.fan, .grid, .list], current: stack.view, label: \.title) { $0.view = $1 }
+        items.append(.separator())
+        items.append(toggle("Folders First", stack.foldersFirst) { $0.foldersFirst.toggle() })
+        items.append(toggle("Show Hidden Files", stack.showHidden) { $0.showHidden.toggle() })
+        return items
     }
 }
 
@@ -368,8 +382,7 @@ struct StackPopoverView: View {
                     .strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 2)
             }
         }
-        .dockTextScrim(dockModel.look)
-        .dockBackground(dockModel.look, shadow: true)
+        .portsideSurface(dockModel.look.overWindows(), shadow: true)
     }
 
     private func header(_ stack: FolderStack, layout: StackViewMode) -> some View {

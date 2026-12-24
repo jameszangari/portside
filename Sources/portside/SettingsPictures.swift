@@ -14,7 +14,7 @@ enum SettingsSampleApps {
     ].filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
 }
 
-private struct SampleIcon: View {
+struct SampleIcon: View {
     let index: Int
     let size: CGFloat
     @ObservedObject private var icons = IconCache.shared
@@ -150,7 +150,7 @@ struct GroupPreviewCard: View {
                             ForEach(0..<4, id: \.self) { SampleIcon(index: $0, size: 32) }
                         }
                         .padding(8)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .portsideSurface(PortsideStyle.current(largestCorner: 12))
                         .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
                     }
                     HStack(spacing: 8) {
@@ -162,7 +162,7 @@ struct GroupPreviewCard: View {
                         SampleIcon(index: 5, size: 34)
                     }
                     .padding(6)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .dockBackground(PortsideStyle.current(largestCorner: 12))
                 }
                 .padding(.bottom, 8)
             }

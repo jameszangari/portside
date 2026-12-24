@@ -242,9 +242,19 @@ final class DockModel: Codable, ObservableObject {
 
     static let cornerRadiusRange: ClosedRange<CGFloat> = 4...28
 
-    /// The strip and group grid background, in one value.
+    static let defaultCornerRadius = Defaults.cornerRadius
+
+    /// Portside's one style, in one value. See `PortsideStyle`.
     var look: DockLook {
         DockLook(background: background, cornerRadius: cornerRadius, reduceTransparency: reduceTransparency, systemGlassTint: systemGlassTint)
+    }
+
+    /// `look`, now and after every change.
+    var lookChanges: AnyPublisher<DockLook, Never> {
+        $background.combineLatest($cornerRadius, $reduceTransparency, $systemGlassTint)
+            .map { DockLook(background: $0, cornerRadius: $1, reduceTransparency: $2, systemGlassTint: $3) }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
     }
 
     func syncSystemGlassTint() {
