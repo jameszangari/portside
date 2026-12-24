@@ -2,6 +2,29 @@
 
 Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and the backlog. The long dated build log that used to live here was removed for the public release; it is in the git history.
 
+## Menu bar shape in full screen (2026-12-24)
+
+- [x] The menu bar shape stayed on screen, empty, over full-screen games (maintainer report). Its panel and the visualizer's now stay out of full-screen Spaces (`.fullScreenNone`; leaving out `.fullScreenAuxiliary` is not enough for an app without a Dock icon), and since macOS ignores that while Settings is open, `MenuBarCoverage` also looks for the full-screen Space's backdrop window; unless macOS is set to keep the menu bar there (`AppleMenuBarVisibleInFullscreen`, read only). For games that fill a normal Space, it clears a display when its menu bar window is gone and an app's window covers it; the visualizer follows.
+- [x] Top Notch stayed over full-screen apps with Show in full screen off (found with the above; same cause). `MenuBarCoverageWatcher` hides its panel on a covered display. With no display left to show on, its hotkeys, the volume and brightness keys and file drags go back to macOS, and an open shelf closes.
+- [ ] Hand check: Top Notch in a full-screen game and app, the volume keys there (macOS shows its own indicator), and Show in full screen on.
+- [ ] Hand check: Full bar and Split at the notch, a second display, and macOS set to always show the menu bar in full screen.
+- Known gaps: a game that hides the bar without a full-screen Space can show the shape for up to about 1.5 s. Moving the pointer to the top in a full-screen Space shows the plain macOS bar. With the shape set to None, the visualizer still draws over a game in a normal Space.
+
+## Menu bar arranging (2026-12-24)
+
+- [x] Portside's menu bar icon disappeared after dragging the Portside logo into Hidden (maintainer report). macOS hides whole apps, so both went. Portside can no longer be put in a hidden section, and a saved layout or profile that did is read as Visible. This replaces the earlier "Hide Portside's own icon": use No Icon and Show the Portside menu in Look instead.
+- [x] Moving a visible icon never used the order file, so every move took the pointer. macOS now saves some places as half points and Portside only accepted whole numbers, which dropped the whole file. It also could not match apps macOS files under their program's name (Cliff Capture).
+- [x] Apple's icons (Now Playing, Sound, Wi-Fi, Battery, Focus) can be placed through the order file. Checked live with Sound.
+- [x] "The item did not move" after moves that worked: the bar was read once while the icon was still sliding. Portside now looks for up to about 2 s. A failed move also no longer locks the icon.
+- [x] The editor could list the wrong icons after a change, because it read the bar while macOS restarted it.
+- [x] Portside's icon no longer tries to get left of a Live Activity, which macOS keeps at the far left.
+- [x] Layout page: the editor is the first thing on it, Visible is drawn like the menu bar with Portside's icon in place, dropped icons settle, notes show only when needed, and Reset asks first. The preview moved to Look.
+- [x] The order and app list files say Allowed only when they really open.
+- [x] Icons that can't be hidden show it before you drag (maintainer report: Game Overlay looked movable). `MenuBarLayoutService.limit(for:)` puts a lock badge on them and on Portside's icon, with a key beside Visible; hovering says "Can't be hidden" or "Can't be moved or hidden", and while one is dragged the hidden sections dim and say it can't go there.
+- [x] Apps that won't open while hidden (Malwarebytes, PortKiller, BetterCapture and any Portside has learned) wear a yellow warning badge in the hidden sections and in the Portside Bar, with a key beside the section (maintainer report). The Portside Bar's warning label was cut off: wrapped text measured as one line. It is now the name and one line of advice.
+- [ ] Hand check: drag with the mouse between all three sections, try to drag Portside's logo into Hidden (it springs back and says why), a second display.
+- Known gap: a new order makes macOS restart the menu bar, so the icons blink once about half a second after a drop.
+
 ## Menu bar polish (2026-12-24)
 
 - [x] Portside's menu bar icon always sits at the left end of the icons on macOS 27 (`MenuBarControlPlace.swift`). macOS ignores a new default position for a status item name it already knows, so the icon has a new name, and gets another if something is ever drawn left of it. Checked at launch, when an app opens, and after a change in Layout or a Command-drag. No permission and no menu bar restart. The older separator way of hiding keeps the icon right of the divider, which it needs.
@@ -9,7 +32,6 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 - [x] First Settings open is quicker: the window is built 3 s after launch instead of on the first click (147 ms to about 40 ms on screen, debug build), and the login-item check no longer holds up the main thread. The `Settings` log category has the timings.
 - [ ] With "Open Settings at launch" on, Settings still waits for launch itself: about 1 s from process start, of which Settings is 0.17 s. Menu bar, Dock hiding and dock setup run first.
 - [x] Visible in the layout editor matches the real menu bar on macOS 27: order, and which Apple icons are on, come from what MenuBarAgent draws. It used to append a fixed list of Apple items in a fixed order. Anything visible but not drawn is under Off screen.
-- [ ] Hand check: dragging Wi-Fi, Sound, Battery or Portside's own icon to a new place in Visible. It is a real Command-drag and is checked after, but has only run against a fake bar.
 - [x] ChatGPT stayed on the bar while hidden with the Native method. macOS files an icon under whichever app started its program, and ChatGPT's entry listed only a Portside test build it had once run, not ChatGPT itself. Portside now adds the app's own icon to its entry when it hides it. Checked on the real bar with the old and new build.
 - [x] One saved order. The Portside Bar listed hidden icons alphabetically and the editor in the order macOS reported them, so a drop looked like it did nothing. Both now follow the order you set.
 - [x] Rearranging hidden icons no longer takes the pointer or restarts the menu bar: they are not on screen, so only the saved order changes. A real Command-drag is left for a Visible icon given a new place without Layout Access, and it can now go to the right end.
@@ -21,7 +43,7 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 - Finding: `CFFIXED_USER_HOME` does not isolate the menu bar's saved arrangement. It is in the `com.james.portside` defaults domain, which macOS serves from the real home, so a debug copy reads and can change your real sections and order. Do not drag in the Layout page of a test copy.
 - Debug builds: `PORTSIDE_BAR_DEMO=1` shows the Portside Bar with running apps' icons for a screenshot; clicks do nothing.
 - [ ] Hand test: drag in the editor and in the bar; open an item with a menu and one with a window; double-click for Always Hidden; the shortcut's keyboard control; a second display.
-- Known gaps: Apple's own icons cannot be reordered by Portside; hidden icons show their app's icon, not their live menu bar picture; dragging an icon out of the bar into another section is only in Settings.
+- Known gaps: hidden icons show their app's icon, not their live menu bar picture; dragging an icon out of the bar into another section is only in Settings.
 
 ## One Portside style (2026-12-24)
 

@@ -113,6 +113,28 @@ enum MenuBarSavedOrder {
 /// so items not taking part keep their places.
 enum MenuBarOrderPlanner {
     static let prefix = "status:"
+    static let modulePrefix = "module:"
+
+    /// The table's key for one of Apple's items as the layout editor names it,
+    /// nil for any other or one macOS has not saved a place for.
+    static func moduleKey(_ bundle: String, table: [String: Double]) -> String? {
+        let name: String
+        if bundle == MenuBarLayoutService.bundle(of: MenuBarSystemExtra.nowPlayingItem.id) {
+            name = "nowplaying"
+        } else if bundle.hasPrefix("apple.") {
+            name = String(bundle.dropFirst("apple.".count))
+        } else if bundle.hasPrefix(MenuBarDrawnSlots.extraPrefix) {
+            name = String(bundle.dropFirst(MenuBarDrawnSlots.extraPrefix.count))
+        } else {
+            return nil
+        }
+        let names = ["focus": "focusmodes", "display": "displays", "keyboard": "keyboardbrightness"]
+        return table.keys.first {
+            guard $0.hasPrefix(modulePrefix) else { return false }
+            let key = $0.dropFirst(modulePrefix.count).lowercased()
+            return key == name || key == names[name]
+        }
+    }
 
     /// `status:<bundle>::<name>` to the lowercased bundle, nil for anything else.
     static func bundle(ofKey key: String) -> String? {
@@ -121,7 +143,7 @@ enum MenuBarOrderPlanner {
     }
 
     /// Each bundle's keys, left to right as they stand.
-    static func keysByBundle(_ table: [String: Int]) -> [String: [String]] {
+    static func keysByBundle(_ table: [String: Double]) -> [String: [String]] {
         var out: [String: [String]] = [:]
         for key in table.keys.sorted(by: { (table[$0]!, $0) > (table[$1]!, $1) }) {
             if let bundle = bundle(ofKey: key) { out[bundle, default: []].append(key) }
@@ -131,26 +153,26 @@ enum MenuBarOrderPlanner {
 
     /// `desired` holds bundles, or literal keys for Portside's dividers, left
     /// to right. Returns only the keys whose weight must change.
-    static func changes(table: [String: Int], desired: [String]) -> [String: Int] {
+    static func changes(table: [String: Double], desired: [String], program: (String) -> String? = { _ in nil }) -> [String: Double] {
         let byBundle = keysByBundle(table)
         var keys: [String] = []
         for entry in desired {
-            if entry.hasPrefix(prefix) {
+            if entry.hasPrefix(prefix) || entry.hasPrefix(modulePrefix) {
                 if table[entry] != nil { keys.append(entry) }
             } else {
-                keys.append(contentsOf: byBundle[entry] ?? [])
+                keys.append(contentsOf: byBundle[entry] ?? program(entry).flatMap { byBundle[$0] } ?? [])
             }
         }
         var seen = Set<String>()
         keys = keys.filter { seen.insert($0).inserted }
         let pool = keys.map { table[$0]! }.sorted(by: >)
-        var out: [String: Int] = [:]
+        var out: [String: Double] = [:]
         for (key, weight) in zip(keys, pool) where table[key] != weight { out[key] = weight }
         return out
     }
 
     /// Bundles left to right per the table, for recording what the bar shows.
-    static func observedOrder(table: [String: Int], members: Set<String>) -> [String] {
+    static func observedOrder(table: [String: Double], members: Set<String>) -> [String] {
         var out: [String] = []
         for key in table.keys.sorted(by: { (table[$0]!, $0) > (table[$1]!, $1) }) {
             if let bundle = bundle(ofKey: key), members.contains(bundle), !out.contains(bundle) { out.append(bundle) }
@@ -162,9 +184,9 @@ enum MenuBarOrderPlanner {
 /// What restoring order needs from MenuBarAgent's table. Tests inject a fake.
 @MainActor
 protocol MenuBarPositionStoring: AnyObject {
-    func read() -> [String: Int]?
+    func read() -> [String: Double]?
     /// Applies the changed weights. False when nothing was written.
-    func write(_ changes: [String: Int]) -> Bool
+    func write(_ changes: [String: Double]) -> Bool
     /// Puts back the order from before Portside's first write.
     @discardableResult func restoreBackup() -> Bool
     /// Makes MenuBarAgent pick up what was written. It reads the table only
@@ -195,11 +217,17 @@ final class MenuBarPositionTable: MenuBarPositionStoring {
         return directory.appendingPathComponent("menu-bar-order-backup.plist")
     }
 
-    func read() -> [String: Int]? {
-        grant.read()?[Self.key] as? [String: Int]
+    func read() -> [String: Double]? {
+        // Positions can be half points, so not every one is a whole number.
+        guard let plist = grant.read() else { return nil }
+        guard let table = plist[Self.key] as? [String: Double] else {
+            log.error("order file: unexpected format")
+            return nil
+        }
+        return table
     }
 
-    func write(_ changes: [String: Int]) -> Bool {
+    func write(_ changes: [String: Double]) -> Bool {
         guard !changes.isEmpty, var table = read() else { return false }
         if !FileManager.default.fileExists(atPath: backupURL.path), let data = try? Data(contentsOf: grant.fileURL) {
             try? data.write(to: backupURL)
@@ -215,17 +243,19 @@ final class MenuBarPositionTable: MenuBarPositionStoring {
     func restoreBackup() -> Bool {
         guard let data = try? Data(contentsOf: backupURL),
               let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
-              let table = plist[Self.key] as? [String: Int] else { return false }
+              let table = plist[Self.key] as? [String: Double] else { return false }
         return store(table)
     }
 
-    private func store(_ table: [String: Int]) -> Bool {
+    private func store(_ table: [String: Double]) -> Bool {
         let path = grant.fileURL.deletingPathExtension().path as CFString
-        CFPreferencesSetValue(Self.key as CFString, table as CFDictionary, path, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        // Whole numbers stay whole, as macOS writes them.
+        let values = table.mapValues { $0 == $0.rounded() ? NSNumber(value: Int($0)) : NSNumber(value: $0) }
+        CFPreferencesSetValue(Self.key as CFString, values as CFDictionary, path, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         if CFPreferencesSynchronize(path, kCFPreferencesCurrentUser, kCFPreferencesAnyHost), read() == table { return true }
         // The preferences daemon cannot always reach a group container.
         guard var plist = grant.read() else { return false }
-        plist[Self.key] = table
+        plist[Self.key] = values
         guard let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0),
               (try? data.write(to: grant.fileURL, options: .atomic)) != nil else {
             log.error("could not write the menu bar order")

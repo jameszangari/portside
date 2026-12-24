@@ -35,7 +35,14 @@ final class MenuBarFileGrant: ObservableObject {
                 defaults.removeObject(forKey: bookmarkKey)
             }
         }
-        isGranted = FileManager.default.isReadableFile(atPath: fileURL.path)
+        check()
+    }
+
+    /// Whether the file opens now. Its permission bits say yes even while macOS
+    /// refuses, and macOS can drop a grant when it rewrites the file.
+    func check() {
+        let opens = (try? FileHandle(forReadingFrom: fileURL)) != nil
+        if opens != isGranted { isGranted = opens }
     }
 
     /// Asks the user to pick the file. True when they picked exactly that file.

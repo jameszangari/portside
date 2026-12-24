@@ -375,16 +375,25 @@ final class MenuBarReorderService: ObservableObject {
         attempts += 1
         let dragged = await Task.detached(priority: .userInitiated, operation: { mover.drag(slot, onto: target, side: side) }).value
         guard dragged else { return Message.mouse }
-        try? await Task.sleep(for: settle)
-        await reload()
-        guard Self.landed(slot.id, target.id, side, in: rows.map(\.slot)) else {
+        guard await settles({ Self.landed(slot.id, target.id, side, in: self.rows.map(\.slot)) }) else {
             failed.insert(slot.id)
             rebuildRows(slots: rows.map(\.slot))
-            log.error("menu bar move did not land for \(slot.id, privacy: .public)")
+            log.error("menu bar move did not land for \(slot.id, privacy: .public), \(side == .before ? "before" : "after", privacy: .public) \(target.id, privacy: .public)")
             return Message.notApplied
         }
         successes += 1
         return nil
+    }
+
+    /// Reads the bar until `landed` holds. Icons slide into place after a drop,
+    /// and cannot be found while they do, so one early miss proves nothing.
+    private func settles(_ landed: () -> Bool) async -> Bool {
+        for _ in 0..<6 {
+            try? await Task.sleep(for: settle)
+            await reload()
+            if landed() { return true }
+        }
+        return false
     }
 
     /// One verified drag of `id` to just left of another item, for a drop in
@@ -423,8 +432,10 @@ final class MenuBarReorderService: ObservableObject {
         attempts += 1
         let dragged = await Task.detached(priority: .userInitiated, operation: { mover.drag(slot, onto: target, side: side) }).value
         guard dragged else { return Message.mouse }
-        try? await Task.sleep(for: settle)
-        await reload()
+        _ = await settles {
+            guard let now = marker(), let moved = self.rows.first(where: { $0.id == slot.id })?.slot else { return false }
+            return Self.sits(moved, side, of: now)
+        }
         if let now = marker(), let moved = rows.first(where: { $0.id == slot.id })?.slot, Self.sits(moved, side, of: now) {
             successes += 1
             return nil
@@ -469,7 +480,25 @@ final class MenuBarReorderService: ObservableObject {
 
     func reload(clearFailures: Bool = false) async {
         let mover = mover
-        let slots = await Task.detached(priority: .userInitiated) { mover.slots() }.value
+        func read() async -> [MenuBarSlot]? { await Task.detached(priority: .userInitiated) { mover.slots() }.value }
+        var slots = await read()
+        // macOS restarts the bar to take a new order, and until it is back no
+        // icon says whether it is drawn. A good reading is never replaced by that.
+        if rows.contains(where: { $0.slot.isDrawn != nil }) {
+            var tries = 0
+            while let now = slots, !now.contains(where: { $0.isDrawn != nil }), tries < 12 {
+                tries += 1
+                try? await Task.sleep(for: settle)
+                guard !Task.isCancelled else { return }
+                slots = await read()
+            }
+            if tries > 0 {
+                // Its icons come back one after another.
+                try? await Task.sleep(for: settle)
+                guard !Task.isCancelled else { return }
+                slots = await read()
+            }
+        }
         guard isActive else { return }
         if clearFailures { failed = [] }
         guard let slots else {

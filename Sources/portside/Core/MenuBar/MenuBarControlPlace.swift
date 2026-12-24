@@ -30,9 +30,9 @@ enum MenuBarControlPlace {
     /// coordinates.
     static func isCrowded(control: CGRect, items: [MenuBarDrawnOwners.Item], display: ClosedRange<Double>, own: pid_t) -> Bool? {
         // Every display draws its own copy of the bar, and Apple's "more
-        // items" chevron goes left of everything.
+        // items" chevron and Live Activities go left of everything.
         let row = items.filter {
-            !$0.frame.isEmpty && !$0.isOverflowControl && display.contains($0.frame.midX) && abs($0.frame.midY - control.midY) < 20
+            !$0.frame.isEmpty && !$0.isOverflowControl && $0.identifier?.hasPrefix("live-activity") != true && display.contains($0.frame.midX) && abs($0.frame.midY - control.midY) < 20
         }
         guard let icon = row.filter({ $0.pid == own }).min(by: { abs($0.frame.midX - control.midX) < abs($1.frame.midX - control.midX) }),
               abs(icon.frame.midX - control.midX) < 12 else { return nil }

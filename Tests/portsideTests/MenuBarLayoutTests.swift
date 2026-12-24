@@ -19,20 +19,28 @@ final class MenuBarLayoutTests: XCTestCase {
         private var works = true
         private var drags = 0
         private var systemItems: Set<String> = []
+        /// Reads after a drag during which the moved item is still sliding.
+        private var slideReads = 0
+        private var sliding: (name: String, left: Int)?
         init(_ tokens: [String]) { self.tokens = tokens }
 
         var order: [String] { lock.withLock { tokens } }
         var dragCount: Int { lock.withLock { drags } }
+        private var playing = false
+        func addNowPlaying() { lock.withLock { playing = true } }
+        func set(slideReads: Int) { lock.withLock { self.slideReads = slideReads } }
         func set(works: Bool) { lock.withLock { self.works = works } }
         func markSystem(_ name: String) { lock.withLock { _ = systemItems.insert(name) } }
 
         func slots() -> [MenuBarSlot]? {
             lock.withLock {
-                tokens.enumerated().compactMap { index, token in
+                let moving = sliding.flatMap { $0.left > 0 ? $0.name : nil }
+                sliding?.left -= 1
+                return tokens.enumerated().compactMap { index, token in
                     guard !token.hasPrefix("|") else { return nil }
                     let item = MenuBarLayoutTests.item(token, bundle: systemItems.contains(token) ? "com.apple.\(token)" : nil)
-                    return MenuBarSlot(item: item, minX: Double(index * 30), maxX: Double(index * 30 + 24), midY: 10, reachable: true)
-                }
+                    return MenuBarSlot(item: item, minX: Double(index * 30), maxX: Double(index * 30 + 24), midY: 10, reachable: token != moving)
+                } + (playing ? [MenuBarSlot(item: MenuBarSystemExtra.nowPlayingItem, minX: 900, maxX: 924, midY: 10, reachable: true, isDrawn: true)] : [])
             }
         }
 
@@ -42,6 +50,7 @@ final class MenuBarLayoutTests: XCTestCase {
                 guard works, let from = tokens.firstIndex(of: slot.item.ownerName), tokens.indices.contains(Int(target.minX / 30)) else { return true }
                 let targetToken = tokens[Int(target.minX / 30)]
                 let moved = tokens.remove(at: from)
+                sliding = (moved, slideReads)
                 let to = tokens.firstIndex(of: targetToken)!
                 tokens.insert(moved, at: side == .before ? to : to + 1)
                 return true
@@ -326,11 +335,11 @@ final class MenuBarLayoutTests: XCTestCase {
     }
 
     private final class FakeTable: MenuBarPositionStoring {
-        var table: [String: Int]
+        var table: [String: Double]
         var writes = 0
-        init(_ table: [String: Int]) { self.table = table }
-        func read() -> [String: Int]? { table }
-        func write(_ changes: [String: Int]) -> Bool {
+        init(_ table: [String: Double]) { self.table = table }
+        func read() -> [String: Double]? { table }
+        func write(_ changes: [String: Double]) -> Bool {
             writes += 1
             table.merge(changes) { _, new in new }
             return true
@@ -427,22 +436,104 @@ final class MenuBarLayoutTests: XCTestCase {
         XCTAssertEqual(layout.rows.filter { $0.id.hasPrefix("apple.") }.count, 9)
     }
 
-    func testPortsideAndNowPlayingAreListedWhenHidingByMembership() async {
+    func testPortsideNeverGoesIntoAHiddenSection() async {
         let world = World(["|1", "A"])
         let (layout, _, shelf) = make(world)
         shelf.hidesByMembership = true
         await layout.beginEditing()
-        let own = layout.rows.first { $0.slot.item.title == "Portside" }
-        XCTAssertNotNil(own)
-        XCTAssertTrue(own?.canDrag ?? false, "your own icon can be hidden")
+        let own = layout.rows.first { $0.slot.item.title == "Portside" }!
+        XCTAssertTrue(own.canDrag, "its logo can still be given another place")
+        XCTAssertNil(layout.refusal(own.id, into: .visible))
+        for section in [MenuBarSection.hidden, .alwaysHidden] {
+            guard case .failure = await layout.drop(own.id, into: section) else { return XCTFail("hiding Portside hides the way back") }
+        }
+        XCTAssertEqual(layout.status, MenuBarSystemExtra.portsideStaysNote)
+        XCTAssertNil(MenuBarLayoutStore(defaults: defaults).assignments[own.id])
         let playing = layout.rows.first { $0.slot.item.displayTitle == "Now Playing" }
         XCTAssertNotNil(playing)
         XCTAssertFalse(playing?.canDrag ?? true, "no known assertion code")
-        XCTAssertTrue(layout.cannotHideNames.contains("Now Playing"))
-        XCTAssertNil(layout.portsideHiddenNote)
-        _ = await layout.drop(own!.id, into: .hidden)
-        XCTAssertEqual(MenuBarLayoutStore(defaults: defaults).assignments[own!.id], .hidden)
-        XCTAssertNotNil(layout.portsideHiddenNote)
+        // The editor marks both before anyone drags them.
+        XCTAssertEqual(layout.limit(for: own), .staysVisible)
+        XCTAssertEqual(playing.flatMap { layout.limit(for: $0) }, .fixed)
+        XCTAssertNil(layout.rows.first { $0.id == Self.id("A") }.flatMap { layout.limit(for: $0) })
+    }
+
+    func testAppThatOnlyOpensFromTheBarSaysSoWhileHidden() async throws {
+        let world = World(["|1", "A"])
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        MenuBarArrangementStore(defaults: defaults).markMenuBarOnly(MenuBarLayoutService.bundle(of: Self.id("A")))
+        await layout.beginEditing()
+        let visible = try XCTUnwrap(layout.rows.first { $0.id == Self.id("A") })
+        XCTAssertNil(layout.menuBarOnlyNote(for: visible), "it works where it is")
+        XCTAssertNil(layout.limit(for: visible), "it can be hidden")
+        _ = await layout.drop(visible.id, into: .hidden)
+        let hidden = try XCTUnwrap(layout.rows.first { $0.id == Self.id("A") })
+        XCTAssertTrue(layout.wontOpenHidden(hidden))
+        XCTAssertTrue(layout.menuBarOnlyNote(for: hidden)?.hasSuffix(MenuBarBarCaption.advice) ?? false)
+    }
+
+    func testNowPlayingCanBePlacedButNotHiddenWithTheOrderFile() async {
+        // On the bar, as macOS 27 reports it.
+        let world = World(["|1", "A"])
+        world.addNowPlaying()
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        let table = FakeTable([bundleKey("A"): 300, "module:NowPlaying": 200])
+        layout.positionTable = table
+        await layout.beginEditing()
+        let playing = MenuBarSystemExtra.nowPlayingItem.id
+        XCTAssertNil(layout.refusal(playing, into: .visible))
+        XCTAssertEqual(layout.refusal(playing, into: .hidden), MenuBarSystemExtra.nowPlayingNote)
+        _ = await layout.arrange(playing, into: .visible, order: [playing, Self.id("A")])
+        XCTAssertEqual(table.table, [bundleKey("A"): 200, "module:NowPlaying": 300])
+        XCTAssertEqual(world.dragCount, 0)
+    }
+
+    func testALayoutThatHidPortsideIsReadAsVisible() {
+        var store = MenuBarLayoutStore(defaults: defaults)
+        store.ownBundle = "com.James.Portside"
+        defaults.set(["com.james.portside:#0": "hidden", "com.a.app:#0": "hidden"], forKey: MenuBarLayoutStore.key)
+        XCTAssertEqual(store.assignments, ["com.a.app:#0": .hidden])
+    }
+
+    func testAnIconThatWouldNotMoveGetsAnotherTry() async {
+        let world = World(["A", "|1", "B"])
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        await layout.beginEditing()
+        world.set(works: false)
+        _ = await layout.drop(Self.id("B"), into: .visible, before: Self.id("A"))
+        XCTAssertEqual(layout.status, MenuBarReorderService.Message.notApplied)
+        world.set(works: true)
+        guard case .success = await layout.drop(Self.id("B"), into: .visible, before: Self.id("A")) else {
+            return XCTFail("one failed move must not lock the icon: \(layout.status ?? "")")
+        }
+    }
+
+    func testAnIconStillSlidingIntoPlaceIsNotAFailedMove() async {
+        let world = World(["A", "|1", "B"])
+        world.set(slideReads: 3)
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        await layout.beginEditing()
+        guard case .success = await layout.drop(Self.id("B"), into: .visible, before: Self.id("A")) else {
+            return XCTFail("it moved: \(layout.status ?? "")")
+        }
+        XCTAssertEqual(world.order, ["B", "A", "|1"])
+        XCTAssertEqual(world.dragCount, 1)
+    }
+
+    func testNothingDropsPastTheClock() async {
+        let world = World(["|1", "A"])
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        await layout.beginEditing()
+        func row(_ id: String) -> MenuBarLayoutService.Row { layout.rows.first { $0.id.hasPrefix(id) }! }
+        let others = [row("apple.wifi"), row("apple.controlcenter"), row("apple.clock")]
+        XCTAssertEqual(layout.lastPlace(for: Self.id("A"), in: .visible, among: others), 1)
+        XCTAssertEqual(layout.lastPlace(for: Self.id("A"), in: .hidden, among: others), 3)
+        XCTAssertEqual(layout.lastPlace(for: others[2].id, in: .visible, among: Array(others.dropLast())), 2)
     }
 
     func testMembershipDropIntoAlwaysHiddenSavesTheSwitch() async {

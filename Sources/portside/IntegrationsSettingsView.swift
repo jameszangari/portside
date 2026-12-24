@@ -185,32 +185,55 @@ struct IntelligenceSettingsRows: View {
     }
 }
 
-/// Menu Bar Layout: the sections as bars, and what is in the way of them.
+/// Menu Bar Layout: your menu bar to drag icons around in, and what is in the
+/// way of that.
 struct MenuBarLayoutSection: View {
     @ObservedObject var service: MenuBarLayoutService
+    let look: MenuBarLook
+    /// Lets Portside reorder without the pointer. Nil where macOS has no such file.
+    let orderFile: MenuBarFileGrant?
+    @State private var confirmsReset = false
 
-    private var hint: String {
-        if let title = service.movingTitle { return "Moving \(title). The pointer moves for a moment." }
-        return service.status ?? "Drag icons to arrange them. Changes apply right away."
+    private var note: String {
+        if let title = service.movingTitle { return "Moving \(title) in your menu bar…" }
+        if let status = service.status { return status }
+        return service.stillShownNames.isEmpty ? "Drag icons to arrange them." : MenuBarSystemExtra.stillShown(service.stillShownNames)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            // Two lines tall always, so a long message never moves the bars.
+            Text(note).helperStyle().lineLimit(2).frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)
+            if service.isBusy { ProgressView().controlSize(.small) }
+            Button("Undo") { service.undo() }
+                .disabled(!service.canUndo)
+                .help("Take back the last change")
+            Menu {
+                Button("Read Menu Bar Again") { Task { await service.refresh() } }
+                Button("Copy Layout") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(service.exportedLayout, forType: .string)
+                }
+                Divider()
+                Button("Reset Layout…") { confirmsReset = true }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .disabled(service.isBusy)
+            .accessibilityLabel("More layout actions")
+        }
+        .confirmationDialog("Reset your menu bar layout?", isPresented: $confirmsReset) {
+            Button("Reset Layout", role: .destructive) { Task { await service.resetToNative() } }
+        } message: {
+            Text("Every icon goes back to Visible, in the order from before Portside changed it. This can't be undone.")
+        }
     }
 
     var body: some View {
         if service.isActive {
             Section {
-                HStack(spacing: 8) {
-                    // Two lines tall always, so a long message never moves the bars.
-                    Text(hint).helperStyle().lineLimit(2).frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)
-                    Spacer()
-                    if service.isBusy { ProgressView().controlSize(.small) }
-                    Button("Undo") { service.undo() }
-                        .disabled(!service.canUndo)
-                        .help("Take back the last change")
-                    Button { Task { await service.refresh() } } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.borderless)
-                        .disabled(service.isBusy)
-                        .help("Read the menu bar again")
-                        .accessibilityLabel("Refresh")
-                }
                 if service.accessDenied {
                     Text("Portside needs Accessibility to see your menu bar items. Allow it in General > Permissions.").helperStyle()
                 } else if service.rows.isEmpty {
@@ -227,7 +250,9 @@ struct MenuBarLayoutSection: View {
                         Button("Put Back") { Task { await service.apply(onlySaved: true) } }.disabled(service.isBusy)
                     }
                 }
-                MenuBarArrangeEditor(service: service)
+                MenuBarArrangeEditor(service: service, look: look)
+                footer
+                if let orderFile { MenuBarPointerRow(grant: orderFile) }
             }
             .task { await service.beginEditing() }
             .onDisappear { service.endEditing() }
@@ -245,38 +270,54 @@ struct MenuBarLayoutSection: View {
                 } header: {
                     Text("Off screen").settingsAnchor("Off screen")
                 } footer: {
-                    Text("macOS has no room to draw these, usually because of the notch. Portside can only move what is on screen, so quit a menu bar app to make room, then refresh.").footerStyle()
+                    Text("macOS has no room to draw these, usually because of the notch. Hide a few icons to make room.").footerStyle()
                 }
             }
+        }
+    }
+}
+
+/// Offered until the file is allowed: without it, a new place for a visible
+/// icon takes a real Command-drag.
+private struct MenuBarPointerRow: View {
+    @ObservedObject var grant: MenuBarFileGrant
+
+    var body: some View {
+        Group {
+            if !grant.isGranted {
+                LabeledContent {
+                    Button("Allow…") { grant.request() }
+                } label: {
+                    Text("Reorder without moving your pointer")
+                    Text("Until you allow the file where macOS keeps the order, Portside moves visible icons with your pointer.").helperStyle()
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in grant.check() }
+    }
+}
+
+/// Choices kept for apps that are not in the menu bar now. Known only after
+/// the bar is read, so it comes last and folded: arriving late moves nothing.
+struct MenuBarMissingSection: View {
+    @ObservedObject var service: MenuBarLayoutService
+
+    var body: some View {
+        if !service.missing.isEmpty {
             Section {
-                HStack {
-                    Button("Reset to Native") { Task { await service.resetToNative() } }
-                        .disabled(service.isBusy)
-                        .accessibilityHint("Clears every choice, moves items back right of the separator and restores the saved original order.")
-                    Button("Copy Layout") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(service.exportedLayout, forType: .string)
-                    }
-                }
-            }
-            // Known only after the menu bar is read, so it comes last and
-            // folded: arriving late it adds one row, and moves nothing.
-            if !service.missing.isEmpty {
-                Section {
-                    DisclosureGroup("\(service.missing.count) saved layout\(service.missing.count == 1 ? "" : "s") for apps not in the menu bar") {
-                        ForEach(service.missing, id: \.self) { id in
-                            HStack {
-                                Text(MenuBarLayoutService.appName(forItem: id)).lineLimit(1)
-                                Text(id).helperStyle().lineLimit(1).truncationMode(.middle)
-                                Spacer()
-                                Button("Forget") { service.forget(id) }.disabled(service.isBusy)
-                            }
+                DisclosureGroup("\(service.missing.count) saved layout\(service.missing.count == 1 ? "" : "s") for apps not in the menu bar") {
+                    ForEach(service.missing, id: \.self) { id in
+                        HStack {
+                            Text(MenuBarLayoutService.appName(forItem: id)).lineLimit(1)
+                            Text(id).helperStyle().lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Button("Forget") { service.forget(id) }.disabled(service.isBusy)
                         }
-                        Button("Forget All") { service.forgetMissing() }.disabled(service.isBusy)
                     }
-                } footer: {
-                    Text("Where you put these items, kept so they go back there when their app runs again. Forget drops the choice.").footerStyle()
+                    Button("Forget All") { service.forgetMissing() }.disabled(service.isBusy)
                 }
+            } footer: {
+                Text("Where you put these items, kept so they go back there when their app runs again. Forget drops the choice.").footerStyle()
             }
         }
     }

@@ -22,10 +22,15 @@ final class MenuBarDrawnOrderTests: XCTestCase {
         var apps: [MenuBarSlot]
         var items: [MenuBarDrawnOwners.Item]
         var drags = 0
+        /// Reads that find nothing drawn, as while macOS restarts the bar.
+        var blankReads = 0
         init(_ apps: [MenuBarSlot], _ items: [MenuBarDrawnOwners.Item]) { self.apps = apps; self.items = items }
 
         func slots() -> [MenuBarSlot]? {
-            lock.withLock { MenuBarDrawnSlots.merge(apps, drawn: items, display: MenuBarDrawnOrderTests.display, own: MenuBarDrawnOrderTests.own, ownBundle: "com.james.portside") }
+            lock.withLock {
+                blankReads -= 1
+                return MenuBarDrawnSlots.merge(apps, drawn: blankReads >= 0 ? [] : items, display: MenuBarDrawnOrderTests.display, own: MenuBarDrawnOrderTests.own, ownBundle: "com.james.portside")
+            }
         }
 
         func drag(_ slot: MenuBarSlot, onto target: MenuBarSlot, side: MenuBarDropSide) -> Bool {
@@ -130,6 +135,22 @@ final class MenuBarDrawnOrderTests: XCTestCase {
         XCTAssertEqual(Array(visible(layout).prefix(5)), ["recorder", "chat", "Now Playing", "Portside", "splice"], "then where macOS drew it")
     }
 
+    func testABarThatIsRestartingNeverReplacesTheList() async throws {
+        let world = bar()
+        let layout = make(world)
+        await layout.beginEditing()
+        let before = visible(layout)
+        world.lock.withLock { world.blankReads = 5 }
+        // Edits in a row: each one drops the read still waiting for the bar.
+        for _ in 0..<3 {
+            layout.rereadSoon()
+            try await Task.sleep(for: .milliseconds(23))
+        }
+        XCTAssertEqual(visible(layout), before)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(visible(layout), before)
+    }
+
     // MARK: Portside's icon at the left end
 
     func testPortsidesIconGoesBackToTheLeftEndOnlyWhenSomethingIsLeftOfIt() async throws {
@@ -156,6 +177,13 @@ final class MenuBarDrawnOrderTests: XCTestCase {
         layout.keepControlAtEnd()
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(moves, 3)
+    }
+
+    func testALiveActivityLeftOfPortsidesIconIsNotInTheWay() {
+        var pill = Self.drawn(7, 440)
+        pill.identifier = "live-activity-pill-com.apple.chrono.WidgetRenderer-Activities"
+        let own = Self.drawn(getpid(), 480)
+        XCTAssertEqual(MenuBarControlPlace.isCrowded(control: own.frame, items: [pill, own], display: 0...1728, own: getpid()), false)
     }
 
     func testEachMoveUsesANameMacOSHasNoPlaceFor() {

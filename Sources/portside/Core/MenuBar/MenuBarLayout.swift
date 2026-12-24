@@ -44,12 +44,17 @@ struct MenuBarLayoutStore {
     static let limit = 500
 
     let defaults: UserDefaults
+    var ownBundle = Bundle.main.bundleIdentifier ?? "com.james.portside"
 
+    /// Portside is never in a hidden section: macOS hides whole apps, so its
+    /// menu bar icon would go too, and that is the way back to the others.
     var assignments: [String: MenuBarSection] {
         guard let raw = defaults.dictionary(forKey: Self.key) as? [String: String] else { return [:] }
         var result: [String: MenuBarSection] = [:]
         for (id, value) in raw.prefix(Self.limit) {
-            if let section = MenuBarSection(rawValue: value) { result[id] = section }
+            guard let section = MenuBarSection(rawValue: value),
+                  section == .visible || MenuBarLayoutService.bundle(of: id) != ownBundle.lowercased() else { continue }
+            result[id] = section
         }
         return result
     }
@@ -259,19 +264,50 @@ final class MenuBarLayoutService: ObservableObject {
     @Published private(set) var barsReady = false
     var hidesByMembership: Bool { shelf.hidesByMembership }
 
-    /// Apple's items this hiding method can't reach, for the settings shortcut.
-    var cannotHideNames: [String] {
-        guard hidesByMembership else { return [] }
-        return rows.filter {
-            MenuBarSystemExtra.isTimeMachine($0.slot.item) || ($0.structural != nil && $0.slot.item.ownerBundleID?.lowercased().hasPrefix("com.apple.") == true)
-        }.map(\.slot.item.displayTitle)
+    /// Why an item cannot go to a section, nil if it can.
+    func refusal(_ id: String, into section: MenuBarSection) -> String? {
+        guard let row = rows.first(where: { $0.id == id }) else { return nil }
+        if let reason = row.blockedReason { return reason }
+        guard hidesByMembership else { return nil }
+        let bundle = Self.bundle(of: id)
+        if section != .visible {
+            if MenuBarSystemExtra.isTimeMachine(row.slot.item) { return MenuBarSystemExtra.neverHidden }
+            if bundle == currentBundle.lowercased() { return MenuBarSystemExtra.portsideStaysNote }
+            if let note = MenuBarSystemExtra.staysNote(row.slot.item) { return note }
+        } else if row.section == .visible, MenuBarDrawnSlots.fixed.contains(bundle) {
+            return "macOS keeps \(row.slot.item.displayTitle) at the right end of the menu bar."
+        }
+        return nil
     }
 
-    /// Nil unless Portside's own icon is set to hide.
-    var portsideHiddenNote: String? {
-        guard hidesByMembership, let section = store.assignments[MenuBarSystemExtra.portsideItem(bundle: currentBundle).id],
-              section != .visible else { return nil }
-        return MenuBarSystemExtra.portsideHiddenNote
+    /// What an icon in Visible cannot do, shown on it before anyone tries.
+    enum Limit: Equatable {
+        /// Can change places, but never goes into a hidden section.
+        case staysVisible
+        case fixed
+
+        var label: String {
+            switch self {
+            case .staysVisible: return "Can't be hidden"
+            case .fixed: return "Can't be moved or hidden"
+            }
+        }
+    }
+
+    /// Nil for an icon that can be hidden.
+    func limit(for row: Row) -> Limit? {
+        if row.blockedReason != nil { return .fixed }
+        return refusal(row.id, into: .hidden) == nil ? nil : .staysVisible
+    }
+
+    /// Says why a drag was turned down.
+    func explain(_ reason: String) { status = reason }
+
+    /// The last place `id` can take among `others`: macOS keeps some icons at
+    /// the right end, and a drop past them would never land.
+    func lastPlace(for id: String, in section: MenuBarSection, among others: [Row]) -> Int {
+        guard hidesByMembership, section == .visible, !MenuBarDrawnSlots.fixed.contains(Self.bundle(of: id)) else { return others.count }
+        return others.count - others.reversed().prefix { MenuBarDrawnSlots.fixed.contains(Self.bundle(of: $0.id)) }.count
     }
 
     /// Apps in a hidden section that macOS draws anyway, so the editor can say
@@ -283,9 +319,16 @@ final class MenuBarLayoutService: ObservableObject {
 
     func menuBarOnlyNote(for row: Row) -> String? {
         if hidesByMembership, MenuBarSystemExtra.isTimeMachine(row.slot.item) { return MenuBarSystemExtra.neverHidden }
-        guard hidesByMembership, row.section != .visible, arrangement.opensOnlyFromMenuBar(Self.bundle(of: row.id)) else { return nil }
-        return "\(row.slot.item.displayTitle) opens only from the menu bar. Keep it in Visible to use it."
+        guard row.section != .visible, wontOpenHidden(row) else { return nil }
+        return "\(row.slot.item.displayTitle). \(MenuBarBarCaption.advice)"
     }
+
+    /// Its app answers only a click on the real icon, so in a hidden section
+    /// it can be seen but not used.
+    func wontOpenHidden(_ row: Row) -> Bool {
+        hidesByMembership && arrangement.opensOnlyFromMenuBar(Self.bundle(of: row.id))
+    }
+
     /// Why this copy of Portside cannot hide anything at all.
     var hidingBlockedReason: String? {
         hidesByMembership ? MenuBarAssertionPlan.locationProblem(bundlePath: Bundle.main.bundlePath) : nil
@@ -317,7 +360,7 @@ final class MenuBarLayoutService: ObservableObject {
     @Published private(set) var activeProfileID: UUID?
     private var dragRestore: Task<Void, Never>?
     private var tableReload: Task<Void, Never>?
-    var reloadDelay: Duration = .milliseconds(1500)
+    var reloadDelay: Duration = .milliseconds(600)
     /// How long macOS takes to redraw the bar after a change.
     var redrawDelay: Duration = .milliseconds(1500)
     private var rereadTask: Task<Void, Never>?
@@ -643,17 +686,9 @@ final class MenuBarLayoutService: ObservableObject {
     /// so there is nothing to drag. A real drag happens for a Visible icon given
     /// a new place while Layout Access is missing.
     private func arrangeByMembership(_ row: Row, into section: MenuBarSection, order: [String], positioned: Bool) async -> Result<Void, CommandFailure> {
-        if MenuBarSystemExtra.isTimeMachine(row.slot.item), section != .visible { return fail(MenuBarSystemExtra.neverHidden) }
+        if let reason = refusal(row.id, into: section) { return fail(reason) }
         let from = row.section
         let bundle = Self.bundle(of: row.id)
-        let isSystem = bundle.hasPrefix("apple.") || bundle == currentBundle.lowercased()
-        if from == .visible, section == .visible, MenuBarDrawnSlots.fixed.contains(bundle) {
-            return fail("macOS keeps \(row.slot.item.displayTitle) at the right end of the menu bar.")
-        }
-        if from == .visible, section == .visible, bundle == currentBundle.lowercased(), controlStaysAtEnd,
-           let control = controlPlace()?.frame, abs((row.slot.minX + row.slot.maxX) / 2 - control.midX) < 12 {
-            return fail(MenuBarSystemExtra.controlStaysNote)
-        }
         let checkpoint = Checkpoint(assignments: store.assignments, order: arrangement.order, groups: groups)
         assignApp(of: row.id, to: section)
         if section == .alwaysHidden, !shelf.alwaysHiddenEnabled {
@@ -664,17 +699,16 @@ final class MenuBarLayoutService: ObservableObject {
         saveOrder(order, of: bundle, in: section)
         undoState = checkpoint
         if from != section { shelf.membershipDidChange() }
-        status = from == section ? nil : "Moved \(row.slot.item.displayTitle) to \(section.title)."
+        status = nil
         if section == .visible { pendingVisible = order }
         rebuild()
         defer { rereadSoon() }
-        if isSystem {
-            // Only a real drag moves these, and only when the bar can be read.
-            guard knowsDrawn else { return .success(()) }
-        } else {
-            guard section == .visible || hiddenItemsUseMenuBar() else { return .success(()) }
-            if writeOrderToTable() != nil { return .success(()) }
-        }
+        guard section == .visible || hiddenItemsUseMenuBar() else { return .success(()) }
+        let isApple = bundle.hasPrefix("apple.") || MenuBarSystemExtra.staysNote(row.slot.item) != nil
+        let hasPlace = !isApple || positionTable?.read().map { MenuBarOrderPlanner.moduleKey(bundle, table: $0) != nil } ?? false
+        if hasPlace, writeOrderToTable() != nil { return .success(()) }
+        // Only a real drag moves the rest, and Apple's only when the bar can be read.
+        if isApple || bundle == currentBundle.lowercased() { guard knowsDrawn else { return .success(()) } }
         guard section == .visible, positioned, !isBusy, !reorder.isBusy else { return .success(()) }
         isBusy = true
         defer {
@@ -684,7 +718,8 @@ final class MenuBarLayoutService: ObservableObject {
             if !isEditing { finishEditing() }
             rebuild()
         }
-        await reorder.reload()
+        // You asked again, so an icon that would not move before gets another try.
+        await reorder.reload(clearFailures: true)
         // An icon that was hidden takes a moment to be drawn again.
         var waits = from == .visible ? 0 : 6
         while waits > 0, reorder.rows.first(where: { $0.id == row.id })?.support.isMovable != true {
@@ -704,6 +739,7 @@ final class MenuBarLayoutService: ObservableObject {
             if next == nil, position == drawn.count - 1 { return .success(()) }
         }
         undoState = nil
+        log.info("menu bar order: dragging \(row.id, privacy: .public)")
         movingTitle = row.slot.item.displayTitle
         let failure: String?
         if let next {
@@ -760,7 +796,8 @@ final class MenuBarLayoutService: ObservableObject {
         for key in MenuBarSection.allCases where key != section { order[key]?.removeAll { $0 == moved } }
         // Apps that are not running keep their place among those that are.
         let absent = (order[section] ?? []).filter { !bundles.contains($0) }
-        order[section] = MenuBarSavedOrder.sorted(bundles + absent, saved: [])
+        // An app without a bundle ID is known only by its process, which is new each time.
+        order[section] = MenuBarSavedOrder.sorted(bundles + absent, saved: []).filter { !$0.hasPrefix("pid") }
         arrangement.order = order
     }
 
@@ -790,12 +827,16 @@ final class MenuBarLayoutService: ObservableObject {
         for row in rows where !Self.bundle(of: row.id).hasPrefix("apple.") && !Self.bundle(of: row.id).hasPrefix(MenuBarDrawnSlots.extraPrefix) { bySection[Self.bundle(of: row.id)] = row.saved ?? .visible }
         for (id, value) in store.assignments where !Self.bundle(of: id).hasPrefix("apple.") { bySection[Self.bundle(of: id)] = value }
         for bundle in arrangement.order[.visible] ?? [] where bySection[bundle] == nil { bySection[bundle] = .visible }
-        return bySection.filter { $0.value == section && $0.key != currentBundle.lowercased() }.keys.sorted()
+        let playing = Self.bundle(of: MenuBarSystemExtra.nowPlayingItem.id)
+        return bySection.filter {
+            $0.value == section && $0.key != currentBundle.lowercased() && $0.key != playing
+                && !$0.key.hasPrefix("apple.") && !$0.key.hasPrefix(MenuBarDrawnSlots.extraPrefix)
+        }.keys.sorted()
     }
 
     /// The whole bar left to right: Always Hidden, its divider, Hidden, the
     /// divider, Visible. Saved order first, the rest as they stand.
-    func desiredOrder(table: [String: Int]) -> [String] {
+    func desiredOrder(table: [String: Double]) -> [String] {
         let saved = arrangement.order
         func ordered(_ section: MenuBarSection) -> [String] {
             let members = Set(self.members(of: section))
@@ -808,17 +849,42 @@ final class MenuBarLayoutService: ObservableObject {
         if shelf.alwaysHiddenEnabled { out.append(prefix + StatusItemShelfSurface.alwaysHiddenName) }
         out += ordered(.hidden)
         out.append(prefix + StatusItemShelfSurface.separatorName)
-        out += ordered(.visible)
-        return out
+        // Apple's icons and Portside's logo have places of their own among the
+        // visible ones. The clock and Control Center never move.
+        let visible = Set(members(of: .visible))
+        let chosen = (saved[.visible] ?? []).compactMap { bundle -> String? in
+            if visible.contains(bundle) { return bundle }
+            if bundle == currentBundle.lowercased() { return prefix + Self.logoName }
+            return MenuBarDrawnSlots.fixed.contains(bundle) ? nil : MenuBarOrderPlanner.moduleKey(bundle, table: table)
+        }
+        out += chosen + MenuBarOrderPlanner.observedOrder(table: table, members: visible.subtracting(chosen))
+        // The icon that opens the others stays left of them all.
+        return [prefix + MenuBarControlPlace.saved(store.defaults).name] + out
+    }
+
+    /// What macOS calls the logo's status item: the first unnamed one.
+    private static let logoName = "Item-0"
+
+    /// The lowercased name of an app's program. macOS files some apps' icons
+    /// under it instead of their bundle ID.
+    var programName: (String) -> String? = { bundle in
+        NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier?.lowercased() == bundle }?.executableURL?.lastPathComponent.lowercased()
     }
 
     /// Nil when there is no table to write. Otherwise whether it changed.
     @discardableResult
     private func writeOrderToTable() -> Bool? {
-        guard let positionTable, let table = positionTable.read() else { return nil }
-        let changes = MenuBarOrderPlanner.changes(table: table, desired: desiredOrder(table: table))
+        guard let positionTable, let table = positionTable.read() else {
+            log.info("menu bar order: no access to the order file")
+            return nil
+        }
+        let changes = MenuBarOrderPlanner.changes(table: table, desired: desiredOrder(table: table), program: programName)
         guard !changes.isEmpty else { return false }
-        guard positionTable.write(changes) else { return nil }
+        guard positionTable.write(changes) else {
+            log.error("menu bar order: could not write the order file")
+            return nil
+        }
+        log.info("menu bar order: wrote \(changes.count) places")
         scheduleTableReload()
         return true
     }
@@ -1319,6 +1385,7 @@ final class MenuBarLayoutService: ObservableObject {
         groups = arrangement.groups
         let isRead = knowsDrawn && shelf.hidesByMembership
         let ownBundle = currentBundle.lowercased()
+        let table = shelf.hidesByMembership ? positionTable?.read() : nil
         rows = reorder.rows.map { row in
             let probe = MenuBarSlot(item: row.slot.item, minX: row.slot.minX, maxX: row.slot.maxX, midY: row.slot.midY, reachable: true)
             var structural: String?
@@ -1326,14 +1393,23 @@ final class MenuBarLayoutService: ObservableObject {
             if shelf.hidesByMembership {
                 let bundle = Self.bundle(of: row.id)
                 let missing = row.slot.isDrawn == false && !hiddenAtRead.contains(bundle)
+                if MenuBarSystemExtra.isGameOverlay(row.slot.item) {
+                    let note = MenuBarSystemExtra.gameOverlayNote
+                    return Row(slot: MenuBarSystemExtra.named(row.slot, MenuBarSystemExtra.gameOverlayTitle), support: .unsupported(note), structural: note, saved: nil, current: .visible, byMembership: true, isOffBar: missing)
+                }
                 if MenuBarSystemExtra.isTimeMachine(row.slot.item) {
-                    return Row(slot: MenuBarSystemExtra.named(row.slot), support: .movable, structural: nil, saved: nil, current: .visible, byMembership: true, isOffBar: missing)
+                    return Row(slot: MenuBarSystemExtra.named(row.slot, MenuBarSystemExtra.timeMachineTitle), support: .movable, structural: nil, saved: nil, current: .visible, byMembership: true, isOffBar: missing)
+                }
+                // Apple's others cannot be hidden, but can be placed once macOS
+                // has a saved place for them and Portside may change it.
+                if MenuBarSystemExtra.staysNote(row.slot.item) != nil, let table, MenuBarOrderPlanner.moduleKey(bundle, table: table) != nil {
+                    return Row(slot: row.slot, support: .movable, structural: nil, saved: nil, current: .visible, byMembership: true)
                 }
                 if row.id == MenuBarSystemExtra.nowPlayingItem.id {
                     return Row(slot: row.slot, support: .unsupported(MenuBarSystemExtra.nowPlayingNote), structural: MenuBarSystemExtra.nowPlayingNote, saved: nil, current: .visible, byMembership: true)
                 }
                 if bundle.hasPrefix(MenuBarDrawnSlots.extraPrefix) {
-                    let note = MenuBarSystemExtra.cannotHide([row.slot.item.displayTitle])
+                    let note = MenuBarSystemExtra.staysNote(row.slot.item)!
                     return Row(slot: row.slot, support: .unsupported(note), structural: note, saved: nil, current: .visible, byMembership: true)
                 }
                 if bundle.hasPrefix("apple.") || bundle == ownBundle {
@@ -1348,6 +1424,10 @@ final class MenuBarLayoutService: ObservableObject {
             )
         }
         if shelf.hidesByMembership {
+            // The editor draws the icon that opens the others itself, in its fixed place.
+            if let control = controlPlace()?.frame {
+                rows.removeAll { Self.bundle(of: $0.id) == ownBundle && $0.slot.isDrawn == true && abs(($0.slot.minX + $0.slot.maxX) / 2 - control.midX) < 12 }
+            }
             let listed = Set(rows.map(\.id))
             for apple in MenuBarAssertionPlan.appleItems {
                 let item = MenuBarItem(pid: 0, ownerBundleID: apple.bundle, ownerName: apple.title, ordinal: 0, identifier: nil, title: apple.title, canPress: false)
@@ -1357,17 +1437,16 @@ final class MenuBarLayoutService: ObservableObject {
                 guard !listed.contains(slot.id), !isRead || (saved[slot.id] ?? .visible) != .visible || hiddenAtRead.contains(apple.bundle) else { continue }
                 rows.append(Row(slot: slot, support: .movable, structural: nil, saved: saved[slot.id], current: saved[slot.id], byMembership: true))
             }
-            // Portside's own icon hides like any other app's (Bartender's
-            // "Hide Bartender Menu Bar Item"). The item source skips Portside's own process.
+            // The Portside logo. The item source skips Portside's own process.
             let own = MenuBarSlot(item: MenuBarSystemExtra.portsideItem(bundle: currentBundle), minX: 0, maxX: 0, midY: 0, reachable: true)
-            if !listed.contains(own.id) {
+            if !isRead, !listed.contains(own.id) {
                 rows.append(Row(slot: own, support: .movable, structural: nil, saved: saved[own.id], current: saved[own.id], byMembership: true))
             }
             // Listed so you can see why it stays: no known assertion code.
             let playing = MenuBarSlot(item: MenuBarSystemExtra.nowPlayingItem, minX: 0, maxX: 0, midY: 0, reachable: true)
             if !isRead { rows.append(Row(slot: playing, support: .unsupported(MenuBarSystemExtra.nowPlayingNote), structural: MenuBarSystemExtra.nowPlayingNote, saved: nil, current: .visible, byMembership: true)) }
         }
-        if shelf.hidesByMembership { rows = Self.inSavedOrder(rows, saved: arrangement.order, visibleToo: isBusy || positionTable?.read() != nil, own: ownBundle, pending: pendingVisible.flatMap { isRead ? $0 : nil }, isRead: isRead) }
+        if shelf.hidesByMembership { rows = Self.inSavedOrder(rows, saved: arrangement.order, visibleToo: isBusy || table != nil, own: ownBundle, pending: pendingVisible.flatMap { isRead ? $0 : nil }, isRead: isRead) }
         let present = Set(rows.map(\.id))
         missing = saved.keys.filter { !present.contains($0) && !$0.hasPrefix("apple.") }.sorted()
         if let bars, !shelf.hidesByMembership {
@@ -1406,6 +1485,12 @@ enum MenuBarSystemExtra {
         "macOS won't hide \(ListFormatter.localizedString(byJoining: names)). You can turn \(names.count == 1 ? "it" : "them") off in System Settings."
     }
 
+    /// For Apple's icons that no app can hide, nil for any other.
+    static func staysNote(_ item: MenuBarItem) -> String? {
+        if item.id == nowPlayingItem.id { return nowPlayingNote }
+        return item.ownerBundleID?.lowercased().hasPrefix(MenuBarDrawnSlots.extraPrefix) == true ? cannotHide([item.displayTitle]) : nil
+    }
+
     /// SystemUIServer reports no title for this item; its other one is Siri.
     static func isTimeMachine(_ item: MenuBarItem) -> Bool {
         item.ownerBundleID?.lowercased() == "com.apple.systemuiserver" && (item.title.isEmpty || item.title == timeMachineTitle)
@@ -1422,14 +1507,18 @@ enum MenuBarSystemExtra {
         MenuBarItem(pid: getpid(), ownerBundleID: bundle.lowercased(), ownerName: "Portside", ordinal: 0, identifier: nil, title: "Portside", canPress: false)
     }
 
-    /// Shown while Portside's icon is in a hidden section.
-    static let portsideHiddenNote = "Portside's icon hides with the others. Bring them back with your menu bar hotkey, by hovering or clicking the menu bar if those are on, or from Portside's settings."
+    static let portsideStaysNote = "Portside stays in the menu bar so you can always get your icons back. To remove its logo, turn off Show the Portside menu in Look."
 
     static let controlStaysNote = "Portside's menu bar icon always stays at the left end."
 
-    static func named(_ slot: MenuBarSlot) -> MenuBarSlot {
+    /// macOS shows this one while a game runs. It has no bundle identifier.
+    static let gameOverlayTitle = "Game Overlay"
+    static let gameOverlayNote = "macOS shows Game Overlay while a game is running, and decides where it goes."
+    static func isGameOverlay(_ item: MenuBarItem) -> Bool { item.ownerBundleID == nil && item.ownerName == "GamePolicyAgent" }
+
+    static func named(_ slot: MenuBarSlot, _ title: String = timeMachineTitle) -> MenuBarSlot {
         let item = slot.item
-        let titled = MenuBarItem(pid: item.pid, ownerBundleID: item.ownerBundleID, ownerName: timeMachineTitle, ordinal: item.ordinal, identifier: item.identifier, title: timeMachineTitle, canPress: item.canPress)
+        let titled = MenuBarItem(pid: item.pid, ownerBundleID: item.ownerBundleID, ownerName: item.ownerName, ordinal: item.ordinal, identifier: item.identifier, title: title, canPress: item.canPress)
         return MenuBarSlot(item: titled, minX: slot.minX, maxX: slot.maxX, midY: slot.midY, reachable: slot.reachable)
     }
 }
