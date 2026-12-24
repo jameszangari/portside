@@ -440,7 +440,7 @@ struct AgentNotchView: View {
                     VStack(spacing: 7) {
                         Image(systemName: "sparkles").font(.title2).foregroundStyle(preferences.accent.color)
                         Text("No agents running").fontWeight(.medium)
-                        Text("Claude Code and Codex need Agent Hooks (Settings > Widgets).")
+                        Text("Connect Claude Code and Codex in Settings > Widgets.")
                             .font(.system(size: preferences.fontSize - 1)).foregroundStyle(.white.opacity(0.55))
                             .multilineTextAlignment(.center)
                     }

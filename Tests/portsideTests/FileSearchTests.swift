@@ -238,7 +238,7 @@ final class FileSearchTests: XCTestCase {
         let index = service(script, watcher: watcher)
         XCTAssertEqual(index.unavailableReason, "Files is turned off.")
         index.activate()
-        XCTAssertEqual(index.unavailableReason, "Choose a folder to search in Settings > General > Command Center.")
+        XCTAssertEqual(index.unavailableReason, "Choose a folder to search in Settings > Command Center > Searchable folders.")
         guard case .success(let added) = index.addRoot(root.path) else { return XCTFail() }
         await index.refresh().value
         XCTAssertEqual(index.entries.count, 1)

@@ -186,6 +186,14 @@ final class CalendarWidget: DockWidget {
     }
 }
 
+extension CalendarWidget {
+    /// Made-up values, for Settings.
+    static var sample: some View {
+        let noon = Calendar.current.date(bySettingHour: 12, minute: 30, second: 0, of: Date()) ?? Date()
+        return CalendarView(today: Date(), next: NextEvent(title: "Lunch", start: noon, isAllDay: false, color: .red), access: .granted)
+    }
+}
+
 private struct CalendarView: View {
     let today: Date
     let next: CalendarWidget.NextEvent?

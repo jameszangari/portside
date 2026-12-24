@@ -12,8 +12,8 @@ final class IntelligenceModule: PortsideModule {
     static let moduleID = ModuleID("intelligence")!
 
     let id = IntelligenceModule.moduleID
-    let title = "Local Intelligence"
-    let summary = "Reads port questions such as \"What's using port 5173?\" in Command Center with an on-device model only. Portside sends nothing to hosted services, has no cloud fallback, and never downloads a model or starts a runtime."
+    let title = "Local AI"
+    let summary = "Lets you ask things like \"What's using port 5173?\" in Command Center. Runs only on this Mac; nothing is sent anywhere."
     let fallback = "Search, commands and the dock work the same without it."
 
     private let router: ModelRouter

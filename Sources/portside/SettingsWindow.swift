@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -58,6 +59,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     /// The selected pane, kept across closing and reopening the window.
     private let navigation = SettingsNavigation()
+    private var titleSync: AnyCancellable?
 
     /// Opens Settings on `tab` (Command Center's Settings rows).
     func show(tab: SettingsTab) {
@@ -145,9 +147,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // bounds); panes scroll instead of growing it. The toolbar carries
         // the pane title.
         hosting.sizingOptions = []
-        // Title only: the window owns its toolbar, so SwiftUI adds no sidebar
-        // toggle and panes get the system scroll edge under the title.
-        hosting.sceneBridgingOptions = [.title]
+        // Nothing bridged: the window owns its toolbar and title, so SwiftUI
+        // adds no sidebar toggle and panes get the system scroll edge.
+        hosting.sceneBridgingOptions = []
         let window = SettingsNSWindow(
             contentRect: NSRect(origin: .zero, size: SettingsLayout.windowSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -158,7 +160,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.contentMinSize = SettingsLayout.minSize
         window.contentMaxSize = SettingsLayout.maxSize
         window.setContentSize(SettingsLayout.openSize)
-        window.title = "Portside Settings"
+        // The pane's name, like System Settings. Set here: the hosting
+        // controller's title bridging does not reach this window.
+        titleSync = navigation.$tab.sink { [weak window] in window?.title = $0.title }
         window.toolbar = NSToolbar(identifier: "PortsideSettings")
         window.toolbarStyle = .unifiedCompact
         window.isReleasedWhenClosed = false
@@ -471,16 +475,15 @@ struct SettingsView: View {
                     }
                 }
                 .formStyle(.grouped)
-                .navigationTitle(tab.title)
-                    .environment(\.settingsHighlight, navigation.highlight)
-                    .onChange(of: navigation.scrollRequest) {
-                        guard let target = navigation.scrollTarget else { return }
-                        // A pane just switched to needs a moment to lay out.
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(180))
-                            withAnimation { proxy.scrollTo(target, anchor: .top) }
-                        }
+                .environment(\.settingsHighlight, navigation.highlight)
+                .onChange(of: navigation.scrollRequest) {
+                    guard let target = navigation.scrollTarget else { return }
+                    // A pane just switched to needs a moment to lay out.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(180))
+                        withAnimation { proxy.scrollTo(target, anchor: .top) }
                     }
+                }
             }
         }
         .frame(minWidth: SettingsLayout.minSize.width, maxWidth: .infinity, minHeight: SettingsLayout.minSize.height, maxHeight: .infinity)
@@ -894,7 +897,7 @@ private struct DockSettings: View {
                     Text("Hide dock automatically")
                     Text(dockModel.autoHide
                          ? "Slides away until the pointer touches the screen edge. Paused while Settings is open."
-                         : "The dock stays visible.")
+                         : "Off, the dock is always in view.")
                         .helperStyle()
                 }
                 .settingsAnchor("Auto-hide")
@@ -947,99 +950,105 @@ private struct DockSettings: View {
             }
 
             Section {
-                SettingsFold("Motion", symbol: "timer", summary: timingSummary) {
+                SettingsFold("Speed", symbol: "timer", summary: timingSummary) {
                     if dockModel.autoHide {
                         SettingsSlider(
-                            title: "Reveal delay",
+                            title: "Wait before showing",
                             value: dockModel.revealDelay,
                             range: DockModel.revealDelayRange,
                             snap: 0.01,
-                            format: milliseconds,
+                            format: settingsSeconds,
                             set: { dockModel.setRevealDelay($0, persist: $1) }
                         )
                         SettingsSlider(
-                            title: "Hide delay",
+                            title: "Wait before hiding",
                             value: dockModel.hideDelay,
                             range: DockModel.hideDelayRange,
                             snap: 0.01,
-                            format: milliseconds,
+                            format: settingsSeconds,
                             set: { dockModel.setHideDelay($0, persist: $1) }
                         )
                     }
                     SettingsSlider(
-                        title: "Animation duration",
+                        title: "Slide time",
                         value: dockModel.animationDuration,
                         range: DockModel.animationDurationRange,
                         snap: 0.01,
-                        format: { $0 == 0 ? "Instant" : milliseconds($0) },
+                        format: settingsSeconds,
                         set: { dockModel.setAnimationDuration($0, persist: $1) }
                     )
-                    Toggle("Animate opening applications", isOn: Binding(
+                    Toggle("Bounce icons while apps open", isOn: Binding(
                         get: { dockModel.animateOpeningApplications },
                         set: { dockModel.setAnimateOpeningApplications($0) }
                     ))
-                    Button("Reset Timing to Defaults") { dockModel.resetTimingToDefaults() }
+                    Button("Reset Speed") { dockModel.resetTimingToDefaults() }
                 }
 
-                SettingsFold("Apps", symbol: "app.badge", summary: appsSummary) {
-                    Toggle("Show indicators for open applications", isOn: Binding(
+                SettingsFold("Apps", symbol: "app.dashed", summary: appsSummary) {
+                    Toggle(isOn: Binding(
                         get: { dockModel.showIndicators },
                         set: { dockModel.setShowIndicators($0) }
-                    ))
+                    )) {
+                        Text("Mark open apps")
+                        Text("A small dot next to each app that is running.").helperStyle()
+                    }
                     Toggle(isOn: Binding(
                         get: { dockModel.showRecents },
                         set: { dockModel.setShowRecents($0) }
                     )) {
-                        Text("Show suggested and recent apps")
-                        Text("Up to \(DockModel.recentAppsLimit) apps you quit recently, after the running apps.").helperStyle()
+                        Text("Show recent apps")
+                        Text("The last \(DockModel.recentAppsLimit) apps you quit, after the running ones.").helperStyle()
                     }
                     Toggle(isOn: Binding(
                         get: { dockModel.dimHiddenApps },
                         set: { dockModel.setDimHiddenApps($0) }
                     )) {
-                        Text("Make hidden apps translucent")
-                        Text("Apps hidden with ⌘H show a faded icon.").helperStyle()
+                        Text("Fade hidden apps")
+                        Text("Apps you hide with ⌘H get a see-through icon.").helperStyle()
                     }
                 }
 
                 SettingsFold("Activity Icons", symbol: "record.circle", summary: activitySummary) {
-                    activityToggle(\.camera, "Camera", "A green dot while a camera is on.")
-                    activityToggle(\.microphone, "Microphone", "An orange dot while the microphone is on.")
-                    activityToggle(\.audio, "Audio", "A speaker while an app plays sound.")
+                    Text("Small icons on an app's tile that show what it is doing.").helperStyle()
+                    activityToggle(\.camera, .camera, "Camera", "The app is using a camera.")
+                    activityToggle(\.microphone, .microphone, "Microphone", "The app is using the microphone.")
+                    activityToggle(\.audio, .audio, "Sound", "The app is playing sound.")
                     if dockModel.activityIcons.audio {
-                        activityToggle(\.measureAudioPlayback, "Measure actual playback", "Clears the speaker when any app goes silent but keeps its stream open. Audio workstations (Ableton Live, Logic Pro, Bitwig, FL Studio, Reaper, Pro Tools, Studio One) are always measured. Needs System Audio Recording; audio is measured in memory, never recorded.")
+                        activityToggle(\.measureAudioPlayback, nil, "Only while you can hear it", "Some apps say they are playing when they are silent. This listens for real sound and needs System Audio Recording. Nothing is recorded. Music production apps always work this way.")
                         if let notice = activity.audioMeasurementNotice {
                             Text(notice).helperStyle()
                         }
-                        Button("Open System Audio Recording Settings") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                                NSWorkspace.shared.open(url)
+                        if dockModel.activityIcons.measureAudioPlayback || activity.audioMeasurementNotice != nil {
+                            Button("Open System Audio Recording Settings") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                                    NSWorkspace.shared.open(url)
+                                }
                             }
                         }
                     }
-                    activityToggle(\.working, "Working", "Pulsing dots while an app is busy. Turn it on per app from its right-click menu.")
+                    activityToggle(\.working, .working, "Working", "The app is busy. Choose which apps by right-clicking them in the dock.")
                 }
             }
         }
     }
 
     private var timingSummary: String {
-        let animation = "animation \(settingsMilliseconds(dockModel.animationDuration).lowercased())"
-        guard dockModel.autoHide else { return animation.prefix(1).uppercased() + animation.dropFirst() }
-        return "Reveal \(settingsMilliseconds(dockModel.revealDelay).lowercased()), hide \(settingsMilliseconds(dockModel.hideDelay).lowercased()), \(animation)"
+        guard dockModel.autoHide else { return "Animations" }
+        func after(_ seconds: Double) -> String { seconds < 0.005 ? "at once" : "after \(settingsSeconds(seconds))" }
+        return "Shows \(after(dockModel.revealDelay)), hides \(after(dockModel.hideDelay))"
     }
 
     private var appsSummary: String {
-        settingsList([("Indicators", dockModel.showIndicators), ("Recent apps", dockModel.showRecents),
-                      ("Translucent hidden apps", dockModel.dimHiddenApps)])
+        settingsList([("Open app dots", dockModel.showIndicators), ("Recent apps", dockModel.showRecents),
+                      ("Faded hidden apps", dockModel.dimHiddenApps)], none: "All off")
     }
 
     private var activitySummary: String {
         let icons = dockModel.activityIcons
-        return settingsList([("Camera", icons.camera), ("Microphone", icons.microphone), ("Audio", icons.audio), ("Working", icons.working)])
+        return settingsList([("Camera", icons.camera), ("Microphone", icons.microphone), ("Sound", icons.audio), ("Working", icons.working)])
     }
 
-    private func activityToggle(_ key: WritableKeyPath<ActivityIconSettings, Bool>, _ title: String, _ help: String) -> some View {
+    private func activityToggle(_ key: WritableKeyPath<ActivityIconSettings, Bool>, _ chip: ActivityKind?, _ title: String, _ help: String) -> some View {
         Toggle(isOn: Binding(
             get: { dockModel.activityIcons[keyPath: key] },
             set: {
@@ -1048,8 +1057,15 @@ private struct DockSettings: View {
                 dockModel.setActivityIcons(next)
             }
         )) {
-            Text(title)
-            Text(help).helperStyle()
+            HStack(spacing: 10) {
+                // The icon itself, as it looks on a tile.
+                Group { if let chip { ActivityChip(kind: chip, iconSize: 60) } }
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                    Text(help).helperStyle()
+                }
+            }
         }
     }
 }
@@ -1147,7 +1163,7 @@ private struct AppIconPicker: View {
                 }
             }
             Text((choice == .system ? "Light in light mode, Dark in dark mode. " : "")
-                 + "Shown on Portside's tile, in Settings and alerts, the App Switcher, and the Dock while Settings is open. Finder keeps the original icon.")
+                 + "Finder keeps the original icon.")
                 .helperStyle()
         }
     }
@@ -1201,6 +1217,13 @@ private struct GeneralSettings: View {
             Section {
                 LaunchAtLoginRow(launchAtLogin: launchAtLogin)
                     .settingsAnchor("Startup")
+                Toggle(isOn: Binding(
+                    get: { dockModel.openSettingsOnLaunch },
+                    set: { dockModel.setOpenSettingsOnLaunch($0) }
+                )) {
+                    Text("Open Settings when Portside launches")
+                }
+                .settingsAnchor("Settings at launch")
                 AppIconPicker(choice: dockModel.appIcon) { dockModel.setAppIcon($0) }
                     .settingsAnchor("App icon")
                 Toggle(isOn: Binding(
@@ -1211,16 +1234,19 @@ private struct GeneralSettings: View {
                     set: { hidden in DispatchQueue.main.async { nativeDock.setHidden(hidden) } }
                 )) {
                     Text("Hide the macOS Dock")
-                    Text("Its settings are saved and restored when you turn this off or quit. Mission Control and App Exposé still show the macOS Dock; Portside's dock steps aside until they close.").helperStyle()
+                    Text("So you only see Portside's. It comes back when you turn this off or quit. Mission Control still shows it.").helperStyle()
                 }
                 .settingsAnchor("macOS Dock")
+                if dockModel.hideNativeDock {
+                    Text("Tip: ⌥⌘D also shows and hides the macOS Dock. If that gets in the way, turn it off in System Settings > Keyboard > Keyboard Shortcuts > Launchpad & Dock.").helperStyle()
+                }
                 Toggle("Check for updates automatically", isOn: Binding(
                     get: { dockModel.automaticUpdateChecks },
                     set: { dockModel.setAutomaticUpdateChecks($0) }
                 ))
                 .settingsAnchor("Automatic updates")
                 HotkeyRecorderButton(
-                    title: "Open Settings shortcut",
+                    title: "Shortcut to open Settings",
                     chord: dockModel.settingsHotkey,
                     defaultChord: .settingsDefault,
                     onChange: { dockModel.setSettingsHotkey($0) }
@@ -1247,15 +1273,10 @@ private struct GeneralSettings: View {
                             .helperStyle()
                     }
                 }
-                SettingsFold("Work Mac", symbol: "building.2", summary: integrations.restricted ? "Restricted mode on" : "Off") {
+                SettingsFold("Restricted mode", symbol: "building.2", summary: integrations.restricted ? "On" : "Off. For Macs managed by work or school") {
                     WorkMacRows(integrations: integrations)
                 }
-                SettingsFold("More", symbol: "ellipsis.circle", summary: dockModel.openSettingsOnLaunch ? "Opens Settings at launch" : "") {
-                    Toggle("Open Settings when Portside launches", isOn: Binding(
-                        get: { dockModel.openSettingsOnLaunch },
-                        set: { dockModel.setOpenSettingsOnLaunch($0) }
-                    ))
-                    Text("⌥⌘D can interfere with hiding the macOS Dock. Turn it off in Keyboard Shortcuts > Launchpad & Dock.").helperStyle()
+                SettingsFold("Troubleshooting", symbol: "stethoscope", summary: "Reports to send when something is wrong", anchors: ["Diagnostics", "Debug Report"]) {
                     HStack {
                         Button("Copy Diagnostics") {
                             Diagnostics.copy(model: dockModel, integrations: integrations)
@@ -1264,14 +1285,14 @@ private struct GeneralSettings: View {
                         if diagnosticsCopied { Text("Copied").helperStyle() }
                     }
                     .settingsAnchor("Diagnostics")
-                    Text("Version, macOS, dock settings, module and permission states, and how fast the dock appears, for a bug report. No app names, files or personal data.").helperStyle()
+                    Text("Copies versions, settings and permissions to paste into a bug report. No app names, files or personal data.").helperStyle()
                     HStack {
                         Button("Export Debug Report…") { exportDebugReport() }
                             .disabled(debugExporting)
                         if let debugExportStatus { Text(debugExportStatus).helperStyle() }
                     }
                     .settingsAnchor("Debug Report")
-                    Text("A zip for a problem on another Mac or macOS version: the diagnostics above plus macOS and display details, menu bar items as Portside reads them, private API checks, settings and Portside's logs. It includes app names and menu bar titles, so look it over before you send it.").helperStyle()
+                    Text("Saves a zip with more detail, including Portside's logs. It has app names and menu bar titles in it, so look it over before you send it.").helperStyle()
                 }
             }
 
@@ -1299,7 +1320,7 @@ private struct GeneralSettings: View {
 
     private var permissionsSummary: String {
         let missing = integrations.missingPermissions.count
-        return missing == 0 ? "All set" : "\(missing) of \(integrations.permissions.count) not granted"
+        return missing == 0 ? "All allowed" : "\(integrations.permissions.count - missing) of \(integrations.permissions.count) allowed"
     }
 
     private func runImport(_ snapshot: NativeDockSnapshot, replace: Bool, applyLook: Bool) {
@@ -1386,10 +1407,6 @@ private struct LaunchAtLoginRow: View {
             return nil
         }
     }
-}
-
-private func milliseconds(_ seconds: Double) -> String {
-    "\(Int((seconds * 1000).rounded())) ms"
 }
 
 /// Continuous Form slider: label in the Form column (aligned with toggles and
@@ -1504,10 +1521,6 @@ private struct AppearanceSettings: View {
     @ObservedObject var dockModel: DockModel
     @ObservedObject var layout: DockLayout
     @ObservedObject var badges: DockBadges
-    /// Which gradient stop the color editor shows (Solid).
-    /// The one expanded row, so color editors never stack up.
-
-
     /// Same limit the separator drag clamps to. Kept one point above the
     /// minimum so the slider range is never empty.
     private var maxIconSize: CGFloat {
@@ -1519,6 +1532,7 @@ private struct AppearanceSettings: View {
     var body: some View {
         Form {
             Section {
+                DockLookPreview(dockModel: dockModel, iconSize: min(dockModel.iconSize, maxIconSize))
                 SettingsSlider(
                     title: "Icon size",
                     value: min(Double(dockModel.iconSize), Double(maxIconSize)),
@@ -1528,57 +1542,56 @@ private struct AppearanceSettings: View {
                     set: { dockModel.setIconSize(min(CGFloat($0), maxIconSize), persist: $1) }
                 )
                 .settingsAnchor("Size")
+                if maxIconSize < DockModel.iconSizeRange.upperBound, dockModel.iconSize >= maxIconSize {
+                    Text("This is the biggest size that fits. Remove some items from the dock for bigger icons.").helperStyle()
+                }
+                SettingsSlider(
+                    title: "Space between icons",
+                    value: Double(dockModel.iconGap),
+                    range: Double(DockModel.iconGapRange.lowerBound)...Double(DockModel.iconGapRange.upperBound),
+                    snap: 1,
+                    format: { "\(Int($0)) pt" },
+                    set: { dockModel.setIconGap(CGFloat($0), persist: $1) }
+                )
 
                 Toggle(isOn: Binding(
                     get: { dockModel.magnificationEnabled },
                     set: { dockModel.setMagnificationEnabled($0) }
                 )) {
                     Text("Magnification")
-                    Text("Icons grow under the pointer. Hold Control-Shift to flip it for a moment.").helperStyle()
+                    Text("Icons grow under the pointer. Hold Control-Shift to switch it for a moment.").helperStyle()
                 }
-
-                Picker("Icon style", selection: Binding(
-                    get: { dockModel.iconStyle },
-                    set: { dockModel.setIconStyle($0) }
-                )) {
-                    ForEach(IconStyle.allCases) { Text($0.title).tag($0) }
+                if dockModel.magnificationEnabled {
+                    SettingsSlider(
+                        title: "Size under the pointer",
+                        value: Double(dockModel.magnifiedSize),
+                        range: Double(DockModel.magnifiedSizeRange.lowerBound)...Double(DockModel.magnifiedSizeRange.upperBound),
+                        snap: 1,
+                        format: { "\(Int($0)) pt" },
+                        set: { dockModel.setMagnifiedSize(CGFloat($0), persist: $1) }
+                    )
                 }
-                .pickerStyle(.segmented)
-                .settingsAnchor("Icons")
-                Text(dockModel.iconStyle == .matchSystem
-                     ? "Follows System Settings > Appearance (Default, Dark, Clear or Tinted)."
-                     : "Each app's own icon artwork.")
-                    .helperStyle()
             }
 
             Section {
-                SettingsFold("More sizes", symbol: "arrow.left.and.right", summary: sizesSummary) {
-                    SettingsSlider(
-                        title: "Icon gap",
-                        value: Double(dockModel.iconGap),
-                        range: Double(DockModel.iconGapRange.lowerBound)...Double(DockModel.iconGapRange.upperBound),
-                        snap: 1,
-                        format: { "\(Int($0)) pt" },
-                        set: { dockModel.setIconGap(CGFloat($0), persist: $1) }
-                    )
-                    if dockModel.magnificationEnabled {
-                        SettingsSlider(
-                            title: "Magnified size",
-                            value: Double(dockModel.magnifiedSize),
-                            range: Double(DockModel.magnifiedSizeRange.lowerBound)...Double(DockModel.magnifiedSizeRange.upperBound),
-                            snap: 1,
-                            format: { "\(Int($0)) pt" },
-                            set: { dockModel.setMagnifiedSize(CGFloat($0), persist: $1) }
-                        )
-                    }
-                }
+                SettingsChoiceCards(
+                    selection: Binding(get: { dockModel.iconStyle }, set: { dockModel.setIconStyle($0) }),
+                    choices: IconStyle.allCases.map { ($0, $0.title) }, columns: 2
+                ) { IconStylePicture(style: $0) }
+            } header: {
+                Text("Icon style").settingsAnchor("Icon style")
+            } footer: {
+                Text("Match macOS follows the icon style in System Settings > Appearance. Original uses each app's own artwork.").footerStyle()
+            }
+
+            Section {
                 SettingsFold("Badges", symbol: "app.badge", summary: badgesSummary) {
                     Toggle(isOn: Binding(
                         get: { dockModel.showBadges },
                         set: { dockModel.setShowBadges($0) }
                     )) {
                         Text("Show notification badges")
-                        Text(badges.isAvailable ? "The same badges the macOS Dock shows." : "Not available on this version of macOS.").helperStyle()
+                        Text(badges.isAvailable ? "The red counts on apps with something new." : "Not available on this version of macOS.").helperStyle()
                     }
                     .disabled(!badges.isAvailable)
 
@@ -1633,20 +1646,15 @@ private struct AppearanceSettings: View {
         }
     }
 
-    private var sizesSummary: String {
-        let gap = "Gap \(Int(dockModel.iconGap)) pt"
-        return dockModel.magnificationEnabled ? "\(gap), magnified \(Int(dockModel.magnifiedSize)) pt" : gap
-    }
-
     private var badgesSummary: String {
         guard badges.isAvailable else { return "Not available" }
-        return dockModel.showBadges ? dockModel.badgeColor.title : "Off"
+        return dockModel.showBadges ? "On, \(dockModel.badgeColor.title)" : "Off"
     }
 
     private var backgroundSummary: String {
         let background = dockModel.background
         let detail = background.style == .glass ? background.glass.variant.title : background.solid.fill.title
-        return "\(background.style.title), \(detail.lowercased()), \(Int(dockModel.cornerRadius)) pt corners"
+        return "\(background.style.title), \(detail)"
     }
 }
 
@@ -1900,7 +1908,7 @@ private struct WidgetSettings: View {
                     Text(group.title)
                 } footer: {
                     if index == WidgetCatalog.groups.count - 1 {
-                        Text("Drag widgets in the dock to reorder them. Side docks show Small widgets.").footerStyle()
+                        Text("Drag widgets in the dock to reorder them. On a left or right dock, every widget is small.").footerStyle()
                     }
                 }
             }
@@ -1911,7 +1919,7 @@ private struct WidgetSettings: View {
 
             if dockModel.widgetKinds.contains(UsageWidget.kind) || dockModel.showAgentNotch {
                 Section {
-                    SettingsFold("AI Usage Providers", symbol: "gauge.with.dots.needle.33percent", summary: usageSummary) {
+                    SettingsFold("AI plans to show", symbol: "gauge.with.dots.needle.33percent", summary: usageSummary) {
                         ForEach(AgentProvider.all) { provider in
                             Toggle(isOn: Binding(
                                 get: { UsageConsent.isShown(provider.id, in: dockModel) },
@@ -1926,8 +1934,8 @@ private struct WidgetSettings: View {
                             get: { dockModel.usageCopilotCLIEnabled },
                             set: { dockModel.setUsageCopilotCLIEnabled($0) }
                         )) {
-                            Text("Allow Copilot CLI quota checks")
-                            Text("Off uses GitHub CLI sign-in instead. Some managed Macs block the Copilot CLI.").helperStyle()
+                            Text("Ask the Copilot command line tool")
+                            Text("Off, Portside uses your GitHub CLI sign-in for Copilot instead. Some work Macs block the Copilot tool.").helperStyle()
                         }
                     }
                 }
@@ -1941,7 +1949,8 @@ private struct WidgetSettings: View {
 }
 
 /// One widget: a live preview (the tile itself, at the chosen size) or a
-/// dimmed placeholder when off, the name, the size choice, and the switch.
+/// dimmed sample of it when off, the name and what it shows, the size choice
+/// while on, and the switch.
 /// Every row is the same height.
 private struct WidgetRow: View {
     let kind: String
@@ -1965,12 +1974,10 @@ private struct WidgetRow: View {
                         host.previewView
                             .environment(\.widgetSize, size)
                     } else {
-                        WidgetTile(size: .small) {
-                            info.icon
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                        }
-                        .opacity(0.6)
+                        WidgetSamples.tile(kind)
+                            .environment(\.widgetSize, size)
+                            .saturation(0.3)
+                            .opacity(0.75)
                     }
                 }
                 .environment(\.dockTileSize, Self.previewTile)
@@ -1979,14 +1986,15 @@ private struct WidgetRow: View {
                 .frame(width: Self.previewWidth, alignment: .leading)
                 .accessibilityHidden(true)
 
-                Text(info.name)
-                    .foregroundStyle(enabled ? .primary : .secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(info.name)
+                    Text(WidgetSamples.about(kind)).helperStyle().lineLimit(1)
+                }
                 Spacer()
-                if sizes.count > 1 {
+                if enabled, sizes.count > 1 {
                     WidgetSizePicker(sizes: sizes, selection: size) { size in
                         withAnimation(.easeOut(duration: 0.15)) { dockModel.setWidgetSize(kind, size) }
                     }
-                    .opacity(enabled ? 1 : 0.45)
                 }
                 Toggle(info.name, isOn: Binding(
                     get: { enabled },
@@ -2002,7 +2010,7 @@ private struct WidgetRow: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
             }
-            .frame(height: 34)
+            .frame(height: 38)
         }
     }
 }
@@ -2022,17 +2030,17 @@ private struct AgentHooksSection: View {
     }
 
     var body: some View {
-        Section(header: Text("Agent Hooks").settingsAnchor("Agent Hooks")) {
+        Section(header: Text("Connect your agents").settingsAnchor("Connect your agents")) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(found.isEmpty ? "No agents found" : installed ? "Installed" : "Not installed")
+                    Text(found.isEmpty ? "No agents found" : "\(names): \(installed ? "connected" : "not connected")")
                     Text(detail).helperStyle()
                 }
                 Spacer()
                 if installed {
-                    Button("Remove Hooks") { run(AgentHooks.uninstall) }
+                    Button("Disconnect") { run(AgentHooks.uninstall) }
                 } else {
-                    Button("Install Hooks") { run(AgentHooks.install) }
+                    Button("Connect") { run(AgentHooks.install) }
                         .disabled(found.isEmpty)
                 }
             }
@@ -2045,13 +2053,14 @@ private struct AgentHooksSection: View {
 
     private var detail: String {
         if found.isEmpty {
-            return "Install Claude Code or Codex. The Agents widget reads their hooks."
+            return "Install Claude Code or Codex first, then connect them here."
         }
-        let names = found.map(\.name).joined(separator: " and ")
         return installed
-            ? "\(names) report to the Agents widget. Restart open sessions to pick up changes."
-            : "Lets \(names) report to the Agents widget. Their settings are backed up first."
+            ? "Portside knows when they are working or done. Restart sessions that were already open."
+            : "Lets Portside see when they are working or done. Adds a small hook to their settings, which are backed up first."
     }
+
+    private var names: String { found.map(\.name).joined(separator: " and ") }
 
     private func reload() {
         statuses = Dictionary(uniqueKeysWithValues: AgentHooks.targets.map { ($0.id, AgentHooks.status($0)) })
@@ -2075,46 +2084,46 @@ private struct GroupSettings: View {
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Open groups on hover", isOn: Binding(
-                    get: { dockModel.openGroupsOnHover },
-                    set: { dockModel.setOpenGroupsOnHover($0) }
-                ))
-                if dockModel.openGroupsOnHover {
-                    SettingsFold("Hover timing", symbol: "timer",
-                                 summary: "Open \(settingsMilliseconds(dockModel.groupHoverDelay).lowercased()), close grace \(settingsMilliseconds(dockModel.groupHoverCloseGrace).lowercased())") {
-                        SettingsSlider(
-                            title: "Open delay",
-                            value: dockModel.groupHoverDelay,
-                            range: DockModel.groupHoverDelayRange,
-                            snap: 0.01,
-                            format: milliseconds,
-                            set: { dockModel.setGroupHoverDelay($0, persist: $1) }
-                        )
-                        SettingsSlider(
-                            title: "Close grace",
-                            value: dockModel.groupHoverCloseGrace,
-                            range: DockModel.groupHoverCloseGraceRange,
-                            snap: 0.01,
-                            format: milliseconds,
-                            set: { dockModel.setGroupHoverCloseGrace($0, persist: $1) }
-                        )
-                        Text("Close grace keeps the grid open while you cross the gap from the tile.").helperStyle()
-                    }
-                }
-            }
-
             Section(header: Text("Groups").settingsAnchor("Groups")) {
                 if dockModel.groups.isEmpty {
-                    Text("No groups yet. Right-click an app in the dock and choose Add to Group.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
+                    GroupPreviewCard(opensOnHover: dockModel.openGroupsOnHover)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("You have no groups yet")
+                        Text("To make one, right-click an app in the dock and choose Add to Group.").helperStyle()
+                    }
                 } else {
                     ForEach(dockModel.groups) { group in
                         GroupSettingsRow(group: group, dockModel: dockModel)
                     }
+                }
+            }
+
+            Section {
+                Toggle(isOn: Binding(
+                    get: { dockModel.openGroupsOnHover },
+                    set: { dockModel.setOpenGroupsOnHover($0) }
+                )) {
+                    Text("Open groups when you point at them")
+                    Text("Off, a group opens when you click it.").helperStyle()
+                }
+                .settingsAnchor("Opening")
+                if dockModel.openGroupsOnHover {
+                    SettingsSlider(
+                        title: "Wait before opening",
+                        value: dockModel.groupHoverDelay,
+                        range: DockModel.groupHoverDelayRange,
+                        snap: 0.01,
+                        format: settingsSeconds,
+                        set: { dockModel.setGroupHoverDelay($0, persist: $1) }
+                    )
+                    SettingsSlider(
+                        title: "Wait before closing",
+                        value: dockModel.groupHoverCloseGrace,
+                        range: DockModel.groupHoverCloseGraceRange,
+                        snap: 0.01,
+                        format: settingsSeconds,
+                        set: { dockModel.setGroupHoverCloseGrace($0, persist: $1) }
+                    )
                 }
             }
         }

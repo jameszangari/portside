@@ -220,7 +220,8 @@ Sources/portside/
   NotchDragCatcher.swift    Holds a file drag's pointer under the menu bar (macOS 27 opens Mission Control when it enters) and opens the Notch Shelf on Files beneath it
   NotchFileShelf.swift      Notch Shelf Files page store (file references in notch-shelf-files.json, expiry timer), AirDrop and copy helpers, AppKit drag-out source
   SettingsPanes.swift       Settings > Command Center, App Switcher and Menu Bar panes (split out of General and Integrations)
-  SettingsPreviews.swift    Reusable Settings preview card (Simulation badge, enlarge popover) and the Dock, App Switcher, Menu Bar sections and reveal and hide, Command Center choice-card illustrations; pure drawings, no system state
+  SettingsPreviews.swift    Reusable Settings preview card (title, demo button, enlarge popover) and the Dock, App Switcher, Menu Bar sections and reveal and hide, Command Center choice-card illustrations; pure drawings, no system state
+  SettingsPictures.swift    Settings pictures drawn with the app's own parts: dock look, icon styles, a group, key caps, widget samples
   SettingsFold.swift        Folded settings group (`SettingsFold`, `SettingsFoldRow`): a header row with the current values, opened on click or by search
   SettingsSearch.swift      Settings search: hand-kept index, ranking, and `.settingsAnchor` for scrolling to a section
   SettingsTextField.swift   The one boxed text input and text area for Settings, with a hint that says what to enter

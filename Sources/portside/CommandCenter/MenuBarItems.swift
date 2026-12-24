@@ -148,7 +148,7 @@ final class MenuBarModule: PortsideModule {
 
     let id = MenuBarModule.moduleID
     let title = "Menu Bar Items"
-    let summary = "Lists the menu bar items other apps expose in Command Center and opens one when you pick it (Return). Opening clicks the item for you, so the pointer moves there and back for a moment. It only searches and opens: it never moves, hides or reorders items, and shows no positions. Items that do not offer an open action stay in the menu bar. Needs Accessibility."
+    let summary = "Open another app's menu bar icon by name. The pointer moves there and back for a moment."
     let fallback = "Command Center and the dock work the same without it; menu bar items open from the menu bar as before."
     let dependencies: [ModuleDependency] = [.module(CommandCenterModule.moduleID), .permission(.accessibility)]
 

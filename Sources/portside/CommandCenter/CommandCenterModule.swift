@@ -64,7 +64,7 @@ final class CommandCenterModule: PortsideModule {
 
     let id = CommandCenterModule.moduleID
     let title = "Command Center"
-    let summary = "A search panel for apps, Portside's commands, Settings panes, your quicklinks and snippets, a calculator and emoji, opened with a global shortcut (default ⌥Space, set in General > Keyboard)."
+    let summary = "Open apps, find things and run commands from one search box, with a keyboard shortcut."
     let fallback = "Every command stays in the menu bar menu, the dock and Settings."
     /// A Carbon hotkey is not key interception and reads no data.
     let isSensitive = false

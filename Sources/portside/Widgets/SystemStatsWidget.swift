@@ -124,6 +124,14 @@ fileprivate enum StatsMetric {
     }
 }
 
+extension SystemStatsWidget {
+    /// Made-up values, for Settings.
+    fileprivate static func sampleTile(_ metric: StatsMetric?) -> some View { StatsView(cpu: 0.34, memory: 0.61, metric: metric) }
+    static var bothSample: some View { sampleTile(nil) }
+    static var cpuSample: some View { sampleTile(.cpu) }
+    static var memorySample: some View { sampleTile(.memory) }
+}
+
 private struct StatsView: View {
     let cpu: Double
     let memory: Double

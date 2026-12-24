@@ -12,10 +12,9 @@ final class MenuBarShelfModule: PortsideModule {
     let id = MenuBarShelfModule.moduleID
     let title = "Menu Bar Shelf"
     var summary: String {
-        if shelf.hidesByMembership {
-            return "Click the eye to show or hide your chosen apps. Option-click or double-click for Always Hidden. Hiding needs Portside in /Applications and Accessibility. If hiding fails, the bar stays as macOS drew it."
-        }
-        return "Click the eye to show or hide items to the left of the divider. Hold Command and drag an icon across the divider to change its section. Editing the layout and detecting empty areas need Accessibility."
+        shelf.hidesByMembership
+            ? "Tuck away the ones you rarely need. Click Portside's icon in the menu bar to see them again."
+            : "Hide the icons left of Portside's divider. Click Portside's icon in the menu bar to see them again. Hold Command and drag an icon across the divider to move it."
     }
     let fallback = "Your menu bar stays exactly as macOS lays it out."
 

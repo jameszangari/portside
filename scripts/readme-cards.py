@@ -328,7 +328,7 @@ for n in side:
         b.append(f'<rect class="tint" x="30" y="{yy-11}" width="108" height="16" rx="5"/>')
     b.append(f'<text class="tm" x="40" y="{yy}">{n}</text>')
     yy += 17
-b.append('<text class="t" x="158" y="44">Dock</text><text class="tm" x="402" y="44" text-anchor="end">Simulation</text>')
+b.append('<text class="t" x="158" y="44">Dock</text><text class="tm" x="402" y="44" text-anchor="end">Preview</text>')
 b.append('<rect class="faint" x="158" y="54" width="244" height="94" rx="10"/>')
 b.append('<rect class="panel" x="214" y="118" width="132" height="22" rx="8"/>')
 for i in range(5):
@@ -340,7 +340,7 @@ for i, (n, on) in enumerate((('Auto-hide', True), ('Keep windows clear', True)))
     b.append(f'<text class="t" x="158" y="{y2+4}">{n}</text>')
     b.append(f'<rect class="{"accent" if on else "soft"}" x="372" y="{y2-7}" width="30" height="16" rx="8"/><circle class="light" cx="394" cy="{y2+1}" r="6"/>')
 card('settings', 'Settings', 'Live previews, search, permissions, restricted mode for work Macs',
-     'The Settings window with a searchable sidebar, a Dock simulation preview and switches.',
+     'The Settings window with a searchable sidebar, a Dock preview and switches.',
      '\n'.join('  ' + x for x in b))
 
 # Privacy: what stays on the Mac and the only hosts it talks to

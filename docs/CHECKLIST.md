@@ -2,6 +2,15 @@
 
 Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and the backlog. The long dated build log that used to live here was removed for the public release; it is in the git history.
 
+## Settings clarity pass (2026-12-23)
+
+- [x] Every pane reworded in plain language, with one switch and at most a line of help per control. Outdated directions ("General > Keyboard", "Settings > Integrations") and the wrong "Nothing uses it yet" line for Local AI are gone; the privacy detail that was in footers is in `docs/PRIVACY.md`.
+- [x] Pictures where a setting is easier seen than read (`SettingsPictures.swift`): a dock in your current look and icon styles side by side (Appearance), a group open and closed, the real activity icons, samples of widgets that are off, key caps for Command Center and the App Switcher, and the Menu Bar and Top Notch previews while they are off.
+- [x] The Dock preview starts with the dock in view instead of an empty desktop, the window title is the pane's name, and the icon size slider says why it stops.
+- [x] Command Center's one long library section is now Quicklinks, Snippets, Searchable folders, Learned order and Clipboard History. Menu Bar has one switch, which also turns on arranging.
+- [x] Settings search knows the new names and still finds the old words (reveal delay, agent hooks, work mac).
+- [ ] Hand test: open each Settings pane in light and dark, flip the Menu Bar switch off and on, and check each demo button and the VoiceOver reading of the picture cards.
+
 ## README refresh (2026-11-26)
 
 - [x] README rewritten around all five surfaces (Dock, Top Notch, Menu Bar Shelf, Command Center, App Switcher) instead of the dock alone: a surfaces diagram (`docs/images/surfaces.svg`, light and dark), a feature table, a 2x3 grid of illustrated cards (`docs/images/{dock,top-notch,menu-bar,command-center,app-switcher,widgets}.svg`), collapsible detail per surface, and short tables for install, privacy and build commands.

@@ -67,7 +67,8 @@ struct SettingsFoldRow: View {
             HStack(spacing: 10) {
                 Image(systemName: symbol).frame(width: 20).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    // Heavier while open, so it reads as the heading of the rows under it.
+                    Text(title).fontWeight(open ? .semibold : .regular)
                     if !summary.isEmpty {
                         Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -85,7 +86,13 @@ struct SettingsFoldRow: View {
         .settingsAnchor(title)
         .accessibilityLabel(summary.isEmpty ? title : "\(title), \(summary)")
         .accessibilityHint(open ? "Hides these settings" : "Shows these settings")
-        .onAppear { if opens(highlight) { open = true } }
+        .onAppear {
+            if opens(highlight) { open = true }
+            #if DEBUG
+            // Screenshots: `PORTSIDE_SETTINGS_OPEN=Speed`, or `all`.
+            if let name = ProcessInfo.processInfo.environment["PORTSIDE_SETTINGS_OPEN"], name == "all" || name == title { open = true }
+            #endif
+        }
         .onChange(of: highlight) { _, name in if opens(name) { open = true } }
     }
 }
@@ -96,7 +103,7 @@ func settingsList(_ items: [(String, Bool)], none: String = "Off") -> String {
     return on.isEmpty ? none : on.joined(separator: ", ")
 }
 
-/// Seconds as a short summary value: "150 ms", "Instant".
-func settingsMilliseconds(_ seconds: Double) -> String {
-    seconds == 0 ? "Instant" : "\(Int((seconds * 1000).rounded())) ms"
+/// A short time in seconds, as people say it: "0.15 s", "Instant".
+func settingsSeconds(_ seconds: Double) -> String {
+    seconds < 0.005 ? "Instant" : "\(seconds.formatted(.number.precision(.fractionLength(0...2)))) s"
 }

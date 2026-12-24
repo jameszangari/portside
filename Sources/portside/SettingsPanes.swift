@@ -30,9 +30,8 @@ struct CommandCenterSettings: View {
 
     var body: some View {
         Form {
-            ModuleRowsSection(integrations: integrations, ids: [CommandCenterModule.moduleID])
-
             Section {
+                ModuleRows(integrations: integrations, ids: [CommandCenterModule.moduleID])
                 CommandCenterLauncherPreviewCard(shortcut: dockModel.commandCenterHotkey?.displayString)
                 HotkeyRecorderButton(
                     title: "Shortcut",
@@ -40,69 +39,56 @@ struct CommandCenterSettings: View {
                     defaultChord: .commandCenterDefault,
                     onChange: { dockModel.setCommandCenterHotkey($0) }
                 )
-                if !status.isEnabled {
-                    Text("Command Center is off. Turn it on above.").helperStyle()
-                } else if let warning {
+                .settingsAnchor("Shortcut")
+                if status.isEnabled, let warning {
                     Label {
                         Text(warning).helperStyle()
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
                 }
-            } header: {
-                Text("Launcher").settingsAnchor("Launcher")
-            } footer: {
-                Text("Searches apps, commands, Settings and quicklinks.").footerStyle()
-            }
-
-            Section {
-                SettingsFoldRow("Search sources", symbol: "magnifyingglass", summary: sourcesSummary, open: $sourcesOpen)
-            }
-            if sourcesOpen {
-                ModuleRowsSection(integrations: integrations, ids: Self.sources,
-                                  footer: "Each source is off until you turn it on.")
-            }
-
-            Section {
-                SettingsFoldRow("Quicklinks, snippets and history", symbol: "link", summary: "Quicklinks, snippets, searchable folders, history",
-                                anchors: ["Command Center"], open: $libraryOpen)
-            }
-            if libraryOpen {
-                CommandCenterSettingsSection(dockModel: dockModel, history: CommandCenterHistory.shared, snippets: SnippetStore.shared, files: FileIndexService.shared)
-            }
-
-            Section {
-                SettingsFoldRow("Clipboard", symbol: "doc.on.clipboard", summary: rowState(ClipboardModule.moduleID),
-                                anchors: ["Clipboard History"], open: $clipboardOpen)
-            }
-            if clipboardOpen {
-                ClipboardSettingsSection(service: ClipboardService.shared)
-            }
-
-            if let router = integrations.intelligence {
-                Section {
-                    SettingsFoldRow("Local AI", symbol: "cpu", summary: rowState(IntelligenceModule.moduleID),
-                                    anchors: ["Local Intelligence"], open: $intelligenceOpen)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Things to try typing")
+                    SettingsKeyHints(hints: [
+                        ("mail", "Opens an app"), ("12 * 8", "Works it out"),
+                        ("emoji heart", "Copies an emoji"), ("widgets", "Opens a setting"),
+                    ])
                 }
-                if intelligenceOpen {
-                    ModuleRowsSection(integrations: integrations, ids: [IntelligenceModule.moduleID])
-                    IntelligenceSettingsSection(router: router)
+            }
+
+            Section {
+                SettingsFold("What it can find", symbol: "magnifyingglass", summary: sourcesSummary) {
+                    Text("Apps, settings, commands, sums and emoji are always included. Add more here.").helperStyle()
+                    ModuleRows(integrations: integrations, ids: Self.sources, symbols: Self.sourceSymbols)
+                }
+                CommandCenterLibraryFolds(dockModel: dockModel, history: CommandCenterHistory.shared, snippets: SnippetStore.shared, files: FileIndexService.shared)
+                SettingsFold("Clipboard History", symbol: "doc.on.clipboard", summary: rowState(ClipboardModule.moduleID)) {
+                    ModuleRows(integrations: integrations, ids: [ClipboardModule.moduleID])
+                    ClipboardSettingsRows(service: ClipboardService.shared)
+                }
+                if let router = integrations.intelligence {
+                    SettingsFold("Local AI", symbol: "cpu", summary: rowState(IntelligenceModule.moduleID)) {
+                        ModuleRows(integrations: integrations, ids: [IntelligenceModule.moduleID])
+                        if integrations.modules.first(where: { $0.id == IntelligenceModule.moduleID })?.isEnabled == true {
+                            IntelligenceSettingsRows(router: router)
+                        }
+                    }
                 }
             }
         }
         .keepsIntegrationsCurrent(integrations)
     }
 
-    static let sources = [FilesModule.moduleID, ClipboardModule.moduleID, ShortcutsModule.moduleID, MenuBarModule.moduleID, LocalServersModule.moduleID]
-
-    @State private var sourcesOpen = false
-    @State private var libraryOpen = false
-    @State private var clipboardOpen = false
-    @State private var intelligenceOpen = false
+    /// Clipboard History has its own fold.
+    static let sources = [FilesModule.moduleID, ShortcutsModule.moduleID, MenuBarModule.moduleID, LocalServersModule.moduleID]
+    private static let sourceSymbols: [ModuleID: String] = [
+        FilesModule.moduleID: "doc", ShortcutsModule.moduleID: "square.2.layers.3d",
+        MenuBarModule.moduleID: "menubar.rectangle", LocalServersModule.moduleID: "server.rack",
+    ]
 
     private var sourcesSummary: String {
         let on = integrations.modules.filter { Self.sources.contains($0.id) && $0.isEnabled }.map(\.title)
-        return on.isEmpty ? "None on" : on.joined(separator: ", ")
+        return on.isEmpty ? "Apps, settings and commands" : "Apps, settings and commands, plus \(on.joined(separator: ", "))"
     }
 
     private func rowState(_ id: ModuleID) -> String {
@@ -131,17 +117,19 @@ struct AppSwitcherSettings: View {
             ?? (status.isEnabled ? status.hotkeyFailure : nil)
     }
 
-    private var switcherMoreSummary: String {
-        settingsList([("Window previews", dockModel.switcherPreviews), ("title search", dockModel.switcherTitleSearch)])
+    /// The shortcut's modifier alone ("⌥"), for the key hints.
+    private var held: String {
+        let text = dockModel.switcherHotkey?.displayString ?? SwitcherShortcut.defaultChord.displayString
+        let modifiers = text.prefix { "⌃⌥⇧⌘".contains($0) }
+        return modifiers.isEmpty ? "the shortcut" : String(modifiers)
     }
 
     var body: some View {
         Form {
-            ModuleRowsSection(integrations: integrations, ids: [SwitcherModule.moduleID])
-
             Section {
+                ModuleRows(integrations: integrations, ids: [SwitcherModule.moduleID])
                 SwitcherPreviewCard(mode: dockModel.switcherMode, previews: dockModel.switcherPreviews)
-                Picker("Shows", selection: Binding(
+                Picker("Switch between", selection: Binding(
                     get: { dockModel.switcherMode },
                     set: { dockModel.setSwitcherMode($0) }
                 )) {
@@ -156,42 +144,46 @@ struct AppSwitcherSettings: View {
                     refusal: SwitcherShortcut.refusal,
                     onChange: { dockModel.setSwitcherHotkey($0) }
                 )
-                if !status.isEnabled {
-                    Text("App Switcher is off. Turn it on above.").helperStyle()
-                } else if let warning {
+                .settingsAnchor("Shortcut")
+                if status.isEnabled, let warning {
                     Label {
                         Text(warning).helperStyle()
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
                 }
-            } header: {
-                Text("Switcher").settingsAnchor("Switcher")
-            } footer: {
-                Text("Hold ⌥ and press Tab, then let go. Esc cancels. ⌘Tab stays macOS's.").footerStyle()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("While you hold \(held)")
+                    SettingsKeyHints(hints: keyHints)
+                }
             }
 
-            Section {
-                SettingsFold("More", symbol: "slider.horizontal.3", summary: switcherMoreSummary, anchors: ["Keyboard"]) {
-                    Toggle(isOn: Binding(
-                        get: { dockModel.switcherPreviews },
-                        set: { dockModel.setSwitcherPreviews($0) }
-                    )) {
-                        Text("Show window previews")
-                        Text("A still picture of each window instead of the app icon. Needs Screen Recording (General > Permissions); nothing is kept.").helperStyle()
-                    }
-                    Toggle(isOn: Binding(
-                        get: { dockModel.switcherTitleSearch },
-                        set: { dockModel.setSwitcherTitleSearch($0) }
-                    )) {
-                        Text("Search window titles with /")
-                        Text("Press / while the switcher is open, type to filter, Return switches.").helperStyle()
-                    }
-                    Text("With apps, ↓ picks one of the app's windows. Windows need Accessibility; windows on other Spaces may not be listed.").helperStyle()
+            Section(header: Text("Options").settingsAnchor("Options")) {
+                Toggle(isOn: Binding(
+                    get: { dockModel.switcherPreviews },
+                    set: { dockModel.setSwitcherPreviews($0) }
+                )) {
+                    Text("Show a picture of each window")
+                    Text("Instead of its app icon. Needs Screen Recording, in General > Permissions. No picture is kept.").helperStyle()
                 }
+                Toggle(isOn: Binding(
+                    get: { dockModel.switcherTitleSearch },
+                    set: { dockModel.setSwitcherTitleSearch($0) }
+                )) {
+                    Text("Find a window by typing its title")
+                    Text("Press / while the switcher is open, then type.").helperStyle()
+                }
+                Text("Listing windows needs Accessibility, in General > Permissions. Windows on other Spaces may be missing.").helperStyle()
             }
         }
         .keepsIntegrationsCurrent(integrations)
+    }
+
+    private var keyHints: [(keys: String, meaning: String)] {
+        var hints = [("Tab", "Next"), ("⇧ Tab", "Previous")]
+        if dockModel.switcherMode == .apps { hints.append(("↓", "Pick one of the app's windows")) }
+        if dockModel.switcherTitleSearch { hints.append(("/", "Search window titles")) }
+        return hints + [("Let go", "Switch"), ("Esc", "Cancel")]
     }
 }
 
@@ -239,13 +231,23 @@ struct MenuBarSettings: View {
         integrations.modules.first { $0.id == MenuBarLayoutModule.moduleID }?.state == .running
     }
 
+    /// One switch for the pane. On also turns on arranging, which the pages
+    /// need; off leaves those choices alone.
+    @ViewBuilder private var shelfSwitch: some View {
+        if let row = integrations.modules.first(where: { $0.id == MenuBarShelfModule.moduleID }) {
+            ModuleSettingsRow(row: row, title: "Hide menu bar icons") { on in
+                for id in on ? MenuBarLayoutSetup.ids : [row.id] { integrations.setEnabled(on, for: id) }
+            }
+        }
+    }
+
     private var page: Binding<MenuBarPage> {
         Binding(get: { MenuBarPage(rawValue: pageName) ?? .layout }, set: { pageName = $0.rawValue })
     }
 
     var body: some View {
         Form {
-            ModuleRowsSection(integrations: integrations, ids: [MenuBarShelfModule.moduleID])
+            Section { shelfSwitch }
             if let triggers = integrations.menuTriggers, triggers.isRunning || layoutRunning {
                 Section {
                     Picker("Page", selection: page) {
@@ -256,7 +258,7 @@ struct MenuBarSettings: View {
                 }
                 pageContent(page.wrappedValue, triggers: triggers)
             } else {
-                MenuBarLayoutSetup(integrations: integrations)
+                MenuBarLayoutSetup(dockModel: dockModel, integrations: integrations)
             }
         }
         .keepsIntegrationsCurrent(integrations)
@@ -275,7 +277,7 @@ struct MenuBarSettings: View {
                 MenuBarLayoutSection(service: layout)
                 MenuBarProfilesSection(service: layout)
             } else {
-                MenuBarLayoutSetup(integrations: integrations)
+                MenuBarLayoutSetup(dockModel: dockModel, integrations: integrations)
             }
         case .behavior:
             MenuBarTriggersSection(dockModel: dockModel, service: triggers, hidesByMembership: hidesByMembership)
@@ -293,11 +295,14 @@ struct MenuBarSettings: View {
     }
 }
 
-/// Shown until the layout can run: one button instead of three module switches.
+/// Shown until the layout can run: what hiding does, and what is missing.
 private struct MenuBarLayoutSetup: View {
+    @ObservedObject var dockModel: DockModel
     @ObservedObject var integrations: IntegrationSettings
 
-    private static let ids = [MenuBarShelfModule.moduleID, MenuBarReorderModule.moduleID, MenuBarLayoutModule.moduleID]
+    static let ids = [MenuBarShelfModule.moduleID, MenuBarReorderModule.moduleID, MenuBarLayoutModule.moduleID]
+
+    private func isOn(_ id: ModuleID) -> Bool { integrations.modules.first { $0.id == id }?.isEnabled == true }
 
     private var accessibilityAllowed: Bool {
         integrations.permissions.first { $0.scope == .accessibility }?.state == .granted
@@ -307,33 +312,27 @@ private struct MenuBarLayoutSetup: View {
         integrations.modules.contains { Self.ids.contains($0.id) && $0.isRestricted }
     }
 
-    private var allOn: Bool {
-        Self.ids.allSatisfy { id in integrations.modules.first { $0.id == id }?.isEnabled == true }
-    }
-
     var body: some View {
         Section {
-            VStack(spacing: 10) {
-                Image(systemName: "menubar.rectangle").font(.system(size: 30)).foregroundStyle(.secondary)
-                Text("Arrange your menu bar").font(.headline)
-                Text(restricted
-                     ? "Restricted mode keeps this off."
-                     : "Hide the items you rarely need and drag the rest into the order you want. Portside adds a small control to the menu bar and moves items with real Command-drags.")
-                    .helperStyle()
-                    .multilineTextAlignment(.center)
-                if !restricted {
-                    if !allOn {
+            MenuBarLivePreviewCard(settings: dockModel.menuBarTriggers, dock: dockModel.look)
+            if !restricted, isOn(MenuBarShelfModule.moduleID) {
+                if !Self.ids.allSatisfy(isOn) {
+                    LabeledContent {
                         Button("Turn On") { for id in Self.ids { integrations.setEnabled(true, for: id) } }
-                            .buttonStyle(.borderedProminent)
+                    } label: {
+                        Text("Arrange icons by dragging")
+                        Text("Choose what stays visible, what hides, and in which order.").helperStyle()
                     }
-                    if !accessibilityAllowed {
-                        Text("Moving items needs Accessibility.").helperStyle()
+                }
+                if !accessibilityAllowed {
+                    LabeledContent {
                         Button("Open Accessibility Settings") { PermissionScope.accessibility.openPrivacyPane() }
+                    } label: {
+                        Text("Allow Accessibility")
+                        Text("macOS needs your OK before Portside can move menu bar icons.").helperStyle()
                     }
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
         }
     }
 }
@@ -408,7 +407,7 @@ struct MenuBarTriggersSection: View {
             }
             .disabled(dockModel.notchShelfActive)
             if dockModel.notchShelfActive {
-                Text("The notch belongs to the Notch Shelf, so hidden items open in the Portside Bar. Turn the shelf off in Top Notch to choose again.").helperStyle()
+                Text("Top Notch is using the notch, so hidden items open in the Portside Bar. Turn Top Notch off to choose again.").helperStyle()
             }
             if dockModel.menuBarPresentation != .menuBar {
                 SettingsChoiceCards(selection: binding(\.barLocation), choices: MenuBarBarLocation.allCases.map { ($0, $0.title) }, columns: 5) {
@@ -452,7 +451,7 @@ struct MenuBarTriggersSection: View {
                 }
             )
             if let alwaysHiddenWarning { Text(alwaysHiddenWarning).helperStyle().foregroundStyle(.orange) }
-            if !service.isRunning { Text("Menu Bar Shelf is off. Turn it on from the Layout setup.").helperStyle() }
+            if !service.isRunning { Text("Turn on Hide menu bar icons above to use these.").helperStyle() }
         } header: {
             Text("Open with").settingsAnchor("Open with")
         } footer: {
@@ -475,7 +474,7 @@ struct MenuBarTriggersSection: View {
         } header: {
             Text("Hide again").settingsAnchor("Hide again")
         } footer: {
-            Text("An open menu, the pointer on the menu bar or this settings page waits it out.").footerStyle()
+            Text("Items stay while a menu is open, while the pointer is on the menu bar, and while this page is open.").footerStyle()
         }
     }
 }
@@ -518,14 +517,14 @@ private struct MenuBarLiveActivitiesSection: View {
                 row("iphone", "Live Activities from iPhone", "Sports scores, deliveries and other activity from your paired iPhone.", value: iPhoneEnabled) { model.setIPhone($0) }
             }
             if model.iPhoneEnabled == nil {
-                Text("This version of macOS doesn't expose these settings.").helperStyle()
+                Text("Not available on this version of macOS.").helperStyle()
             }
             if appList != nil {
             row(
                 "eye", "Keep Live Activities showing",
                 keepsShowing
-                    ? "They stay visible while your items are hidden. This uses Native hiding, which can't hide Clock, Control Center or Siri, and some apps may stay in the menu bar."
-                    : "They disappear while your items are hidden. Turn on to keep them, using Native hiding.",
+                    ? "They stay while your items are hidden. With this on, Clock, Control Center, Siri and some apps can't be hidden."
+                    : "Off, they disappear while your items are hidden.",
                 value: keepsShowing
             ) { setKeepsShowing($0) }
             }
@@ -557,23 +556,30 @@ private struct MenuBarAdvancedSection: View {
 
     var body: some View {
         Section {
-            Picker("New apps go to", selection: binding(\.newItemsSection)) {
+            Picker(selection: binding(\.newItemsSection)) {
                 ForEach(MenuBarSection.allCases) { Label($0.title, systemImage: $0.symbolName).tag($0) }
+            } label: {
+                Text("Put new icons in")
+                Text("Where an app's icon goes the first time it appears.").helperStyle()
             }
-            Picker("Item arrangement", selection: binding(\.arrangement)) {
+            Picker(selection: binding(\.arrangement)) {
                 ForEach(MenuBarArrangement.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text("Keep my order")
+                Text("Automatic puts icons back in your order each time they show. Manual leaves them where they are.").helperStyle()
             }
-            Picker("Hiding method", selection: binding(\.hidingMethod)) {
+            Picker(selection: binding(\.hidingMethod)) {
                 ForEach(MenuBarHidingMethod.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text("How icons are hidden")
+                Text("Standard can hide any icon while Portside runs. Native uses macOS's own switch for each app, and keeps Live Activities showing.").helperStyle()
             }
             if let files {
-                MenuBarGrantRow(title: "Restore order without moving the pointer", grant: files.layout)
+                MenuBarGrantRow(title: "Put icons in order without moving the pointer", grant: files.layout)
                 if settings.hidingMethod == .native { MenuBarGrantRow(title: "Native hiding needs the app list", grant: files.appList) }
             }
         } header: {
             Text("Advanced").settingsAnchor("Advanced")
-        } footer: {
-            Text("Automatic puts your saved order back before each reveal; Manual leaves it alone. Standard hides any app and Apple's items while Portside runs. Native uses macOS's own per-app switch.").footerStyle()
         }
     }
 }
@@ -763,7 +769,7 @@ private struct MenuBarLookSection: View {
         } footer: {
             Text("Drawn behind your menu bar. macOS still picks the color of its text and icons.").footerStyle()
             if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-                Text("Reduce Transparency makes the macOS menu bar opaque, which can cover the shape and background. You can change it in System Settings > Accessibility > Display.").footerStyle()
+                Text("Reduce Transparency is on, so macOS may cover this. Change it in System Settings > Accessibility > Display.").footerStyle()
             }
         }
         if look.shape != .none || (look.visualizer.playingShape ?? .none) != .none {
@@ -875,22 +881,22 @@ private struct MenuBarVisualizerSection: View {
                          ? "No menu bar shape is drawn, so it fills the whole bar. Pick a shape above to match it."
                          : "Match menu bar shape keeps it inside the \(dockModel.menuBarTriggers.look.shape.title.lowercased()) shape.").helperStyle()
                 }
-                SettingsSlider(title: "Intensity", value: settings.intensity, range: MenuBarVisualizerSettings.intensityRange, snap: 0.05,
+                SettingsSlider(title: "Strength", value: settings.intensity, range: MenuBarVisualizerSettings.intensityRange, snap: 0.05,
                                format: { "\(Int(($0 * 100).rounded()))%" }, set: { value, persist in set({ $0.intensity = value }, persist: persist) })
-                SettingsSlider(title: "Reactiveness", value: settings.reactivity, range: MenuBarVisualizerSettings.reactivityRange, snap: 0.05,
+                SettingsSlider(title: "Movement", value: settings.reactivity, range: MenuBarVisualizerSettings.reactivityRange, snap: 0.05,
                                format: { value in value < 0.6 ? "Calm" : value > 1.5 ? "Lively" : "\(Int((value * 100).rounded()))%" },
                                set: { value, persist in set({ $0.reactivity = value }, persist: persist) })
                 Toggle(isOn: binding(\.followsSound)) {
                     Text("React to the sound")
                     Text(dockModel.restrictedMode
                          ? "Off in restricted mode; the animation keeps a steady pulse."
-                         : "Listens to the playing app only, through a private audio tap; macOS asks once for System Audio Recording. Nothing is recorded or saved. Without it, the animation keeps a steady pulse.").helperStyle()
+                         : "Listens only to the app that is playing. macOS asks once for System Audio Recording; nothing is recorded or saved. Off, it keeps a steady pulse.").helperStyle()
                 }
             }
         } header: {
             Text("Music visualizer").settingsAnchor("Music visualizer")
         } footer: {
-            Text("Animates the menu bar's background while music plays, under its items. Album uses the cover's color. When the sound stops it falls to rest: the wave goes flat, bars drop and the glow fades.").footerStyle()
+            Text("Moves behind the menu bar's icons while music plays. Album takes its color from the cover.").footerStyle()
         }
     }
 }

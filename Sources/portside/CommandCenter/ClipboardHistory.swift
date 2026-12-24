@@ -685,7 +685,7 @@ final class ClipboardModule: PortsideModule {
 
     let id = ClipboardModule.moduleID
     let title = "Clipboard History"
-    let summary = "Keeps the text you copy, for a day by default, so Command Center can find it again: type clip, or clip and some words. Encrypted on this Mac with a key in your keychain (the data protection keychain in a signed build, otherwise your login keychain), never synced or sent anywhere. It skips what apps mark as secret, password managers and the apps you exclude, and anything copied while a password field has the keyboard, but it cannot recognize every secret. Pause, expiry and Clear History are in Settings > General > Command Center. Text only, no images or files."
+    let summary = "Find text you copied earlier: type clip. Encrypted on this Mac."
     let fallback = "Copying and pasting work the same without it."
     let dependencies: [ModuleDependency] = [.module(CommandCenterModule.moduleID)]
 

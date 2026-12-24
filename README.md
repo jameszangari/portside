@@ -62,7 +62,7 @@ Signed with a Developer ID and notarized. macOS asks for each permission only wh
   </tr>
   <tr>
     <td><img src="docs/images/app-switcher.svg" alt="App Switcher with an app's window list"></td>
-    <td><img src="docs/images/settings.svg" alt="Settings with a searchable sidebar and a live Dock simulation"></td>
+    <td><img src="docs/images/settings.svg" alt="Settings with a searchable sidebar and a live Dock preview"></td>
   </tr>
 </table>
 
@@ -142,7 +142,7 @@ The menu bar's background moves with the song (Settings > Menu Bar > Music).
 
 - Works with Claude Code, Codex, OpenCode, T3 Code (including Cursor in T3), Bionic (LM Studio) and ChatGPT chats, plus `claude -p` / `codex exec` runs inside other apps (such as Crate), whose dock icon gets the thinking indicator.
 - Click an agent to jump to its exact Terminal or iTerm tab, or its window.
-- Claude Code and Codex CLI need Agent Hooks once (Settings > Widgets), which back up your files first.
+- Connect Claude Code and Codex CLI once in Settings > Widgets. It adds a small hook to their settings and backs them up first.
 
 </details>
 
@@ -155,7 +155,7 @@ One keyboard-first panel that never leaves the current app.
 | --- | --- |
 | Apps, Portside commands, Settings panes, quicklinks, snippets, calculator (`2+2`), emoji (`:rocket`) | Apple Shortcuts, other apps' menu bar items, file names in folders you pick, encrypted clipboard history, Local Servers |
 
-**Local Servers** lists the TCP servers your account runs: search by port, copy the address, open it, or stop it after you confirm. With Local Intelligence on, ask "What's using port 5173?" and Apple's on-device model reads the question. No cloud.
+**Local Servers** lists the TCP servers your account runs: search by port, copy the address, open it, or stop it after you confirm. With Local AI on, ask "What's using port 5173?" and Apple's on-device model reads the question. No cloud.
 
 </details>
 
@@ -171,7 +171,7 @@ One keyboard-first panel that never leaves the current app.
 <details>
 <summary><b>⚙️ Settings and support</b></summary>
 
-- Search every pane (⌘F). Changes apply live, with a simulation or live preview for the Dock, App Switcher, Command Center, menu bar and Top Notch.
+- Search every pane (⌘F). Changes apply live, with a preview for the Dock, App Switcher, Command Center, menu bar and Top Notch.
 - General > Permissions: live status of each grant, Reset All Permissions, restricted mode for work Macs.
 - Portside's own icon in System, Navy, Dark or Light.
 - Daily update checks, in-place install from the signed release.

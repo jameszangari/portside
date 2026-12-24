@@ -384,7 +384,7 @@ enum NotchShelfStartPage: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .first: "First tab"
+        case .first: "First page"
         case .lastUsed: "Last used"
         default: page?.title ?? rawValue
         }
