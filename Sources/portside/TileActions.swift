@@ -89,6 +89,8 @@ enum AppTileMenu {
         var leading: [(title: String, action: () -> Void)] = []
         /// Offer "Keep in Dock"/"Remove from Dock" and "Add to Group".
         var offersDockItems = true
+        /// The tile's own launch, with its bounce. "Open", while not running.
+        var onOpen: (() -> Void)?
     }
 
     static func build(_ context: Context) -> NSMenu {
@@ -123,9 +125,8 @@ enum AppTileMenu {
             menu.addItem(ClosureMenuItem(item.title, item.action))
         }
 
-        // Portside additions stay top-level (not buried in Options) so a
-        // group cell with no native section is still a full menu. Options
-        // mirrors the native Dock submenu and holds the same dock actions.
+        // Same place and contents as the native Dock's Options, then the one
+        // Portside addition that needs its own submenu.
         menu.addItem(optionsItem(context))
 
         if context.offersDockItems {
@@ -141,13 +142,6 @@ enum AppTileMenu {
             menu.addItem(groupItem)
         }
 
-        if app.bundleIdentifier != nil, model.activityIcons.working {
-            let watched = model.watchesWorking(app)
-            let working = ClosureMenuItem("Show Working Icon") { model.setWatchesWorking(app, !watched) }
-            working.state = watched ? .on : .off
-            menu.addItem(working)
-        }
-
         if let running {
             menu.addItem(.separator())
             if let native {
@@ -157,38 +151,76 @@ enum AppTileMenu {
                     AXUIElementPerformAction(tile, "AXShowExpose" as CFString)
                 })
             }
-            if running.isHidden {
-                menu.addItem(ClosureMenuItem("Show") { running.unhide() })
-            } else {
-                menu.addItem(ClosureMenuItem("Hide") { running.hide() })
-                // Option holds Hide Others, like the native Dock.
-                let hideOthers = ClosureMenuItem("Hide Others") {
-                    let me = ProcessInfo.processInfo.processIdentifier
-                    for other in NSWorkspace.shared.runningApplications
-                    where other.processIdentifier != me
-                        && other.processIdentifier != running.processIdentifier
-                        && other.activationPolicy == .regular
-                        && !other.isHidden
-                        && !other.isTerminated {
-                        other.hide()
-                    }
-                }
-                hideOthers.keyEquivalentModifierMask = .option
-                hideOthers.isAlternate = true
-                menu.addItem(hideOthers)
-            }
-            menu.addItem(ClosureMenuItem("Quit") { running.terminate() })
-            // Holding Option swaps the item above for this one while the menu is open.
-            let name = app.displayName
-            let force = ClosureMenuItem("Force Quit") {
-                actionsLogger.info("force quitting \(name, privacy: .public)")
-                running.forceTerminate()
-            }
-            force.keyEquivalentModifierMask = .option
-            force.isAlternate = true
-            menu.addItem(force)
+            let state = RunningState(isFinder: app.bundleIdentifier == AppRelaunch.finderID, isHidden: running.isHidden,
+                                     isResponding: native?.isResponding ?? true)
+            for item in runningItems(state, perform: { perform($0, on: running, app: app, state: state) }) { menu.addItem(item) }
+        } else if let onOpen = context.onOpen {
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem("Open", onOpen))
         }
         return menu
+    }
+
+    // MARK: Hide and Quit
+
+    struct RunningState {
+        var isFinder = false
+        var isHidden = false
+        var isResponding = true
+    }
+
+    enum RunningAction { case show, hide, hideOthers, quit, forceQuit, relaunch }
+
+    /// The bottom of a running app's menu. As in the native Dock, Option turns
+    /// Hide into Hide Others and Quit into Force Quit, Finder has no Quit and
+    /// shows Relaunch while Option is held, and an app that stopped responding
+    /// offers Force Quit (or Relaunch) right away. Portside's own: Command
+    /// turns Quit into Relaunch.
+    static func runningItems(_ state: RunningState, perform: @escaping (RunningAction) -> Void) -> [NSMenuItem] {
+        func item(_ title: String, _ action: RunningAction, holding modifier: NSEvent.ModifierFlags? = nil) -> NSMenuItem {
+            let item = ClosureMenuItem(title) { perform(action) }
+            if let modifier { item.makeAlternate(holding: modifier) }
+            return item
+        }
+        var items = [
+            state.isHidden ? item("Show", .show) : item("Hide", .hide),
+            item("Hide Others", .hideOthers, holding: .option),
+        ]
+        switch (state.isFinder, state.isResponding) {
+        case (true, true):
+            items += [MenuSpacerItem(), item("Relaunch", .relaunch, holding: .option), item("Relaunch", .relaunch, holding: .command)]
+        case (true, false):
+            items.append(item("Relaunch", .relaunch))
+        case (false, true):
+            items += [item("Quit", .quit), item("Force Quit", .forceQuit, holding: .option), item("Relaunch", .relaunch, holding: .command)]
+        case (false, false):
+            items += [item("Force Quit", .forceQuit), item("Relaunch", .relaunch, holding: .command)]
+        }
+        return items
+    }
+
+    private static func perform(_ action: RunningAction, on running: NSRunningApplication, app: PinnedApp, state: RunningState) {
+        switch action {
+        case .show: running.unhide()
+        case .hide: running.hide()
+        case .hideOthers:
+            let me = ProcessInfo.processInfo.processIdentifier
+            for other in NSWorkspace.shared.runningApplications
+            where other.processIdentifier != me
+                && other.processIdentifier != running.processIdentifier
+                && other.activationPolicy == .regular
+                && !other.isHidden
+                && !other.isTerminated {
+                other.hide()
+            }
+        case .quit: running.terminate()
+        case .forceQuit:
+            actionsLogger.info("force quitting \(app.displayName, privacy: .public)")
+            running.forceTerminate()
+        case .relaunch:
+            // Finder ignores a normal quit; an app that hangs cannot answer one.
+            AppRelaunch.relaunch(running, url: running.bundleURL ?? app.url, force: state.isFinder || !state.isResponding)
+        }
     }
 
     /// Native-style Options submenu, owned by Portside so Keep/Remove and
@@ -212,18 +244,29 @@ enum AppTileMenu {
 
         if !submenu.items.isEmpty { submenu.addItem(.separator()) }
 
-        let openAtLogin = ClosureMenuItem("Open at Login") {
-            let want = !AppLoginItem.isEnabled(for: app)
-            if let error = AppLoginItem.setEnabled(want, for: app) {
-                AppLoginItem.presentError(error)
+        // macOS always opens Finder at login, so the native menu leaves it out.
+        if app.bundleIdentifier != AppRelaunch.finderID {
+            let openAtLogin = ClosureMenuItem("Open at Login") {
+                let want = !AppLoginItem.isEnabled(for: app)
+                if let error = AppLoginItem.setEnabled(want, for: app) {
+                    AppLoginItem.presentError(error)
+                }
             }
+            openAtLogin.state = AppLoginItem.isEnabled(for: app) ? .on : .off
+            submenu.addItem(openAtLogin)
         }
-        openAtLogin.state = AppLoginItem.isEnabled(for: app) ? .on : .off
-        submenu.addItem(openAtLogin)
 
         submenu.addItem(ClosureMenuItem("Show in Finder") {
             NSWorkspace.shared.activateFileViewerSelecting([app.url])
         })
+
+        if app.bundleIdentifier != nil, model.activityIcons.working {
+            let watched = model.watchesWorking(app)
+            let working = ClosureMenuItem("Show Working Icon") { model.setWatchesWorking(app, !watched) }
+            working.state = watched ? .on : .off
+            submenu.addItem(.separator())
+            submenu.addItem(working)
+        }
 
         options.submenu = submenu
         return options
@@ -231,7 +274,7 @@ enum AppTileMenu {
 
     /// One line copied from the native Dock's menu: a separator, a recent
     /// with an icon, a window with a check, or an app action.
-    private static func menuItem(for entry: NativeDockMenu.Entry, in native: NativeDockMenu.Snapshot) -> NSMenuItem {
+    static func menuItem(for entry: NativeDockMenu.Entry, in native: NativeDockMenu.Snapshot) -> NSMenuItem {
         guard let title = entry.title else { return .separator() }
         let item = ClosureMenuItem(NativeDockMenu.displayTitle(title)) { native.press(entry) }
         item.isEnabled = entry.isEnabled
@@ -261,11 +304,68 @@ final class ClosureMenuItem: NSMenuItem {
         self.handler = handler
         super.init(title: title, action: #selector(fire), keyEquivalent: "")
         target = self
+        // NSMenuItem starts out with Command here, which would make a Command
+        // alternate identical to the item it stands in for.
+        keyEquivalentModifierMask = []
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     @objc private func fire() { handler() }
+}
+
+/// Takes no room. Holds the place an alternate needs before it, for an item
+/// that only shows while a modifier is held (Finder's Relaunch).
+final class MenuSpacerItem: NSMenuItem {
+    init() {
+        super.init(title: "", action: nil, keyEquivalent: "")
+        keyEquivalentModifierMask = []
+        isEnabled = false
+        view = NSView(frame: .zero)
+        view?.setAccessibilityElement(false)
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+}
+
+extension NSMenuItem {
+    /// Shows in place of the item above while `modifier` is held.
+    func makeAlternate(holding modifier: NSEvent.ModifierFlags) {
+        keyEquivalentModifierMask = modifier
+        isAlternate = true
+    }
+}
+
+extension NSMenu {
+    /// Items not on screen with these modifiers: each item and the alternates
+    /// after it show only one of them.
+    func hiddenAlternates(for flags: NSEvent.ModifierFlags) -> [NSMenuItem] {
+        let held = flags.intersection([.command, .option, .control, .shift])
+        var hidden: [NSMenuItem] = []
+        var index = 0
+        while index < items.count {
+            var set = [items[index]]
+            index += 1
+            while index < items.count, items[index].isAlternate {
+                set.append(items[index])
+                index += 1
+            }
+            let shown = set.dropFirst().first { $0.keyEquivalentModifierMask == held } ?? set[0]
+            hidden += set.filter { $0 !== shown }
+        }
+        return hidden
+    }
+
+    /// The size as it opens. `size` alone also counts the hidden alternates.
+    /// They go back exactly where they were: an alternate only works right
+    /// after its item.
+    func openingSize(for flags: NSEvent.ModifierFlags) -> NSSize {
+        let hidden = hiddenAlternates(for: flags).map { (item: $0, index: index(of: $0)) }
+        hidden.forEach { removeItem($0.item) }
+        let opening = size
+        hidden.sorted { $0.index < $1.index }.forEach { insertItem($0.item, at: $0.index) }
+        return opening
+    }
 }
 
 // MARK: - Right-click host
@@ -368,12 +468,7 @@ private final class RightClickView: NSView {
         // back on screen if needed.
         guard let window else { return }
         let tile = window.convertToScreen(convert(bounds, to: nil))
-        // Alternate items (Force Quit) count toward `size` but are not shown
-        // until Option is held, so measure the menu without them.
-        let alternates = menu.items.filter(\.isAlternate)
-        alternates.forEach { menu.removeItem($0) }
-        let size = menu.size
-        alternates.forEach { menu.addItem($0) }
+        let size = menu.openingSize(for: NSEvent.modifierFlags)
         let gap = Self.gap
         let origin: NSPoint
         switch edge {
@@ -437,7 +532,7 @@ final class MenuKeyFocus {
             priorLevel = nil
         }
         actionsLogger.info("menu opened (key focus borrowed: \(borrow), key: \(self.panel.isKeyWindow), active: \(NSApp.isActive))")
-        menu.popUp(positioning: nil, at: origin, in: nil)
+        menu.popUpStyled(at: origin, in: nil)
         if let window, let priorLevel { window.level = priorLevel }
         if borrow { panel.orderOut(nil) }
         let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"

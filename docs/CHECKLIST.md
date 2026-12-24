@@ -23,6 +23,16 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 - [ ] Hand test: drag in the editor and in the bar; open an item with a menu and one with a window; double-click for Always Hidden; the shortcut's keyboard control; a second display.
 - Known gaps: Apple's own icons cannot be reordered by Portside; hidden icons show their app's icon, not their live menu bar picture; dragging an icon out of the bar into another section is only in Settings.
 
+## One Portside style (2026-12-24)
+
+- [x] Settings > Appearance > Portside style is the only place for background and corners. The dock, labels, all of Portside's menus, group and stack grids, the menu bar shape, the Portside Bar, Command Center (panel, actions, messages) and the App Switcher read it through `PortsideStyle.swift`.
+- [x] Removed the separate choices: Right-click menus, Command Center style, Portside Bar style, Menu bar background. Their saved values are ignored and dropped on the next save. "Different look" while music plays stays, as a temporary effect that starts from the shared style.
+- [x] Found on the way: menus on a light style in Dark mode had white text, because a menu ignores its window's appearance.
+- [x] Checked on macOS 27.0 in Dark mode with screenshots: labels, switcher and panel backgrounds over white, black and orange pages in glass, see-through and light solid styles; a menu with a submenu; the Portside logo menu; the Settings panes.
+- [ ] Hand test: hover labels, the Remove label, a group, a folder, the App Switcher, Command Center with its actions (Cmd+K) and a copied message, the Portside Bar, and right-clicking a Top Notch file; change the style while the menu bar shape shows; Light mode.
+- [x] The Portside Bar's icon label and the name pill in the Layout editor use the shared style too.
+- Known gaps: macOS picks the menu bar's text color, so a light style can make it hard to read in Dark mode; secondary text is faint on glass over a white page; the Top Notch, widget cards, system tooltips and Settings controls keep their own look.
+
 ## Command Center: Raycast parity (2026-12-24)
 
 - [x] Favorites, aliases, a shortcut for any result, hidden rows, sections before you type, typed text after a name, web search fallback, copy or paste on Return, a question before anything that loses work.
@@ -30,11 +40,26 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 - [x] Optional modules, all off by default: Window Layouts, Open Windows, App Menus, My Schedule, Script Commands, Currency Rates, Snippet Keywords. Clipboard History gained images, files, pins, type filters and a preview.
 - [x] Fixed on the way: Safari was not listed unless it was running (macOS 27 keeps it outside /Applications); a late app list left the highlight on the web search.
 - [x] Fixed before release: the module registry dropped a command's question, so Empty Trash ran on the first Return. `testTheQuestionSurvivesRegistrationAndOneReturnRunsNothing` covers it with stand-in actions.
-- [x] Hover and pressed states on everything clickable, kept apart from the keyboard selection; the footer's main action and Cancel are now buttons. The panel matches the Dock, the menu bar or macOS glass (`CommandCenterStyle.swift`).
+- [x] Hover and pressed states on everything clickable, kept apart from the keyboard selection; the footer's main action and Cancel are now buttons. (The panel's look is now the shared one, see One Portside style.)
 - [ ] Hand test: move the pointer over results, actions and the footer; type with the pointer resting on a row (nothing under it should light up); double click a row that asks a question (it must not answer it); each style over a busy window.
 - Debug builds: `PORTSIDE_COMMAND_CENTER="5 mi in km"` shows the panel for a screenshot. It takes no keyboard and runs no command.
 - [ ] Hand test: `empty trash` asks on the first Return and Esc cancels; pasting into an app; window layouts on two displays; a snippet keyword in TextEdit and never in a password field; `menu` in a few apps; joining a meeting; a script with an argument; a copied image shown and pasted back; pick a color; lock; restart shows macOS's dialog (cancel it).
 - Known gaps: no AI chat, extension store, notes, focus sessions, translator, search inside files, `{cursor}` in snippets, inline scripts that refresh, or scripts with more than one argument.
+
+## Dock right-click menus (2026-12-24)
+
+- [x] Option items were broken: measuring the menu moved Hide Others and Force Quit to its end, away from Hide and Quit. Order is now kept, with a test.
+- [x] Matched to the macOS Dock's own menu definitions (`DockMenus.plist`): Finder gets Relaunch and never Quit, apps that are not running get Open, a hung app offers Force Quit without a key, folder menus use headed sections with Options and Open below. Command turns Quit into Relaunch (Portside's own).
+- [x] Windows and commands copied from the native menu no longer get a folder icon. A Finder menu without Options is copied too.
+- [x] Checked on macOS 27.0 with real menus and screenshots: Option and Command held (posted events), and Relaunch on Calculator, normal and forced.
+- [ ] Hand test: Option and Command on a real keyboard, before and after opening the menu; Finder > Relaunch; Relaunch on an app with unsaved changes, then Cancel (it must stay open); hold-click and release on an item.
+- [ ] Menu background on macOS 26 (if the menu window is laid out differently there, it keeps the macOS look).
+- Known gaps: no Assign To (Spaces) in Options and no Show Recents; an app's own submenus are not copied; pressing Option on a Finder menu adds a row at the bottom, which can cover the edge of the dock.
+
+## Badge bounces with its icon (2026-12-24)
+
+- [x] Issue #106: the bounce window drew only the app icon, so the badge stayed on the tile. The badge is now drawn into the bouncing icon, and the tile (dock or group grid) hides its own until the bounce ends. A badge that changes or clears mid-bounce is redrawn.
+- [ ] Hand test: open an app with a badge from the dock and from a group, on the bottom and a side edge, with magnification on and off. The badge should move with the icon and not flicker when it lands.
 
 ## macOS Dock showing after Notification Center (2026-12-24)
 

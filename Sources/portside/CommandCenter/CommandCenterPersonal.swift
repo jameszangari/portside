@@ -48,7 +48,6 @@ struct CommandCenterPersonal: Codable, Equatable, Sendable {
     /// are in, instead of only copying it. Needs Accessibility.
     var returnPastes = false
     var webSearch = WebSearchEngine.google
-    var style = CommandCenterStyle.dock
 
     init() {}
 
@@ -65,7 +64,6 @@ struct CommandCenterPersonal: Codable, Equatable, Sendable {
         hidden = Array(((try? c.decodeIfPresent([String].self, forKey: .hidden)) ?? []).filter(known).prefix(Self.entryLimit))
         returnPastes = (try? c.decodeIfPresent(Bool.self, forKey: .returnPastes)) ?? false
         webSearch = (try? c.decodeIfPresent(WebSearchEngine.self, forKey: .webSearch)) ?? .google
-        style = (try? c.decodeIfPresent(CommandCenterStyle.self, forKey: .style)) ?? .dock
     }
 
     /// Trimmed, one line, bounded; nil when nothing is left.
@@ -167,12 +165,6 @@ final class CommandCenterPersonalStore: ObservableObject {
     func setWebSearch(_ engine: WebSearchEngine) {
         var next = value
         next.webSearch = engine
-        update(next)
-    }
-
-    func setStyle(_ style: CommandCenterStyle) {
-        var next = value
-        next.style = style
         update(next)
     }
 

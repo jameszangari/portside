@@ -75,8 +75,15 @@ enum SettingsSearch {
         .init(.appearance, "Size", "Magnification", "zoom enlarge"),
         .init(.appearance, "Size", "Size under the pointer", "magnified zoom enlarge"),
         .init(.appearance, "Icon style", "Icon style", "icons original match macos dark clear tinted"),
-        .init(.appearance, "Background", "Corner radius", "round rounded"),
-        .init(.appearance, "Background", "Background", "dock glass liquid frosted solid color gradient blur"),
+        .init(.appearance, "Portside style", "Portside style", "theme look appearance match dock menu bar everywhere"),
+        .init(.appearance, "Portside style", "Corner radius", "round rounded"),
+        .init(.appearance, "Portside style", "Background", "dock glass liquid frosted solid color gradient blur"),
+        .init(.appearance, "Portside style", "Right-click menus", "context menu style background"),
+        .init(.appearance, "Portside style", "Labels", "hover text pill tooltip bubble name"),
+        .init(.appearance, "Portside style", "Command Center style", "look glass background theme color corners"),
+        .init(.appearance, "Portside style", "App Switcher style", "look glass background theme color"),
+        .init(.appearance, "Portside style", "Portside Bar look", "custom system theme background color"),
+        .init(.appearance, "Portside style", "Menu bar color", "tint gradient glass frosted border corner radius opacity background"),
         .init(.appearance, "Badges", "Show notification badges", "notification count red"),
         .init(.appearance, "Badges", "Badge color", "notification count red"),
         .init(.widgets, nil, "Widgets", "clock calendar weather system stats cpu ram memory battery now playing usage"),
@@ -87,7 +94,6 @@ enum SettingsSearch {
         .init(.groups, "Opening", "Open groups when you point at them", "hover delay close grace"),
         .init(.commandCenter, "Shortcut", "Command Center shortcut", "hotkey keyboard keybinding launcher"),
         .init(.commandCenter, "Favorites, aliases and shortcuts", "Favorites, aliases and shortcuts", "pin star short name hotkey keyboard hide result"),
-        .init(.commandCenter, "Command Center style", "Command Center style", "look match dock menu bar glass background theme color corners"),
         .init(.commandCenter, "Return key and web search", "Paste with Return", "enter copy clipboard snippet emoji"),
         .init(.commandCenter, "Return key and web search", "Search the web with", "google duckduckgo bing kagi engine"),
         .init(.commandCenter, "What it can find", "Open windows, app menus and schedule", "calendar meeting events tabs menu items currency rates convert money"),
@@ -121,10 +127,9 @@ enum SettingsSearch {
         .init(.menuBar, "Open with", "Hover over the menu bar", "pointer rest"),
         .init(.menuBar, "Hide again", "Smart hide again", "rehide auto timer switch apps delay"),
         .init(.menuBar, "Icons", "Menu bar icon", "eye arrow chevron dots curtains door symbol upload image custom remove grid"),
-        .init(.menuBar, "Portside Bar style", "Portside Bar look", "match dock custom system theme"),
-        .init(.menuBar, "Portside Bar style", "Portside Bar icon size", "bigger smaller"),
+        .init(.menuBar, "Portside Bar", "Portside Bar icon size", "bigger smaller"),
         .init(.menuBar, "Menu bar shape", "Pills around items", "shape full notch split rounded theme color"),
-        .init(.menuBar, "Menu bar background", "Menu bar color", "tint gradient glass frosted border shadow corner radius opacity"),
+        .init(.menuBar, "Menu bar shape", "Menu bar shadow", "shape"),
         .init(.menuBar, "While music plays", "Menu bar shape while music plays", "override playing song audio switch pills full notch"),
         .init(.menuBar, "Background while music plays", "Menu bar look while music plays", "override playing song border rim background color glass corner radius shadow"),
         .init(.menuBar, "Music visualizer", "Music visualizer", "music audio visualizer spectrum equalizer bars wave glow animate menu bar background now playing album color"),
@@ -177,6 +182,18 @@ extension EnvironmentValues {
     var settingsHighlight: String? {
         get { self[SettingsHighlightKey.self] }
         set { self[SettingsHighlightKey.self] = newValue }
+    }
+}
+
+private struct OpenPortsideStyleKey: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
+extension EnvironmentValues {
+    /// Goes to Appearance > Portside style.
+    var openPortsideStyle: () -> Void {
+        get { self[OpenPortsideStyleKey.self] }
+        set { self[OpenPortsideStyleKey.self] = newValue }
     }
 }
 

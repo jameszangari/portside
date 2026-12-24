@@ -283,8 +283,7 @@ struct MenuBarArrangeEditor: View {
                 .fixedSize()
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(.regularMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
+                .modifier(PortsideLabelSurface(cornerRadius: 9))
                 .position(x: min(max(bar.minX + Self.inset + center.x, 70), bar.maxX - 70), y: bar.minY + Self.inset + center.y - 27)
                 .allowsHitTesting(false)
         }

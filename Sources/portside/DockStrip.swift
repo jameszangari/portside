@@ -539,6 +539,7 @@ struct DockStrip: View {
         }
         position.submenu = positions
         menu.addItem(position)
+        menu.addItem(.separator())
         let spacers = NSMenuItem(title: "Add Spacer", action: nil, keyEquivalent: "")
         let spacerMenu = NSMenu()
         spacerMenu.autoenablesItems = false
@@ -561,6 +562,7 @@ struct DockStrip: View {
             })
         }
         menu.addItem(ClosureMenuItem("Reset Layout") { withAnimation(.easeOut(duration: 0.15)) { dockModel.resetLayout() } })
+        menu.addItem(.separator())
         menu.addItem(ClosureMenuItem("Dock Settings...") { interactions.onOpenSettings?() })
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem("Quit Portside") { NSApp.terminate(nil) })
@@ -834,7 +836,7 @@ struct DockStrip: View {
                         .environment(\.dockIconGap, spacing)
                         .environment(\.dockEdge, .bottom)
                         .padding(4)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .portsideSurface(dockModel.look.overWindows(largestCorner: 10))
                     dragToken = dragOut.begin(itemID: host.id, source: .strip, label: "Remove",
                                               preview: AnyView(preview), size: tile + 8) {
                         returnToStart(layoutID)

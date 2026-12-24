@@ -240,7 +240,7 @@ final class MenuBarOverflowPanel {
         label.hide()
         Self.ownMenuIsUp = true
         let y = view.isFlipped ? view.bounds.maxY + 4 : view.bounds.minY - 4
-        let chosen = menu.popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: view)
+        let chosen = menu.popUpStyled(at: NSPoint(x: 0, y: y), in: view)
         Self.ownMenuIsUp = false
         // The pointer moved without the icons hearing about it.
         for icon in model.views.values { icon.view?.checkHover() }
@@ -470,7 +470,7 @@ private final class MenuBarBarLabel {
                 .fixedSize()
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .modifier(PortsideLabelSurface(cornerRadius: 7))
         }
     }
 
@@ -777,7 +777,7 @@ private struct MenuBarBarBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         if let dock = look.dock {
-            content.dockBackground(dock, in: RoundedRectangle(cornerRadius: look.cornerRadius, style: .continuous))
+            content.portsideSurface(dock, in: RoundedRectangle(cornerRadius: look.cornerRadius, style: .continuous))
         } else {
             content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: look.cornerRadius, style: .continuous))
         }

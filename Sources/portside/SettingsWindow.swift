@@ -505,6 +505,7 @@ struct SettingsView: View {
                 }
                 .formStyle(.grouped)
                 .environment(\.settingsHighlight, navigation.highlight)
+                .environment(\.openPortsideStyle) { navigation.open(SettingsSearchEntry(.appearance, "Portside style", "Portside style", "")) }
                 .onChange(of: navigation.scrollRequest) {
                     guard let target = navigation.scrollTarget else { return }
                     // A pane just switched to needs a moment to lay out.
@@ -1055,7 +1056,7 @@ private struct DockSettings: View {
                             }
                         }
                     }
-                    activityToggle(\.working, .working, "Working", "The app is busy. Choose which apps by right-clicking them in the dock.")
+                    activityToggle(\.working, .working, "Working", "The app is busy. To choose which apps, right-click one in the dock, then Options.")
                 }
             }
         }
@@ -1646,10 +1647,14 @@ private struct AppearanceSettings: View {
                         }
                     }
                 }
-                SettingsFoldRow("Background", symbol: "square.fill.on.square.fill", summary: backgroundSummary, open: $backgroundOpen)
+                SettingsFoldRow("Portside style", symbol: "paintbrush", summary: backgroundSummary, open: $backgroundOpen)
             }
 
             if backgroundOpen {
+                Section {
+                    PortsideStylePreview(look: dockModel.look)
+                    Text("One look for everything Portside draws: the dock, its labels and menus, groups, the menu bar shape, the Portside Bar, Command Center and the App Switcher. The Top Notch stays black to match your Mac's notch.").helperStyle()
+                }
                 DockBackgroundEditor(
                     background: dockModel.background,
                     update: { persist, change in dockModel.updateBackground(persist: persist, change) },

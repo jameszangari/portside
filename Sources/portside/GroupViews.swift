@@ -128,6 +128,8 @@ struct GroupTileView: View {
             .appKitContextMenu(edge: edge, hold: hold, magnifyID: DockEntry.group(group).id) {
                 let menu = NSMenu()
                 menu.autoenablesItems = false
+                menu.addItem(ClosureMenuItem(isExpanded ? "Close" : "Open", onToggle))
+                menu.addItem(.separator())
                 menu.addItem(ClosureMenuItem("Rename", onRename))
                 menu.addItem(ClosureMenuItem("Change Icon...", onRename))
                 menu.addItem(.separator())
@@ -406,8 +408,7 @@ struct GroupPopoverView: View {
                     .strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 2)
             }
         }
-        .dockTextScrim(dockModel.look)
-        .dockBackground(dockModel.look, shadow: true)
+        .portsideSurface(dockModel.look.overWindows(), shadow: true)
     }
 
     /// Finder drop, strip app drop, or in-grid reorder.
@@ -531,7 +532,7 @@ private struct GroupAppCell: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: iconSize, height: iconSize)
-                // While launching, the bounce window draws the icon.
+                // While launching, the bounce window draws the icon and its badge.
                 .opacity(bouncer.bouncingID == bounceKey ? 0 : (isHidden && dockModel.dimHiddenApps ? RunningIndicator.hiddenOpacity : 1))
                 // Same drop highlight as a dock tile.
                 .background(
@@ -539,7 +540,7 @@ private struct GroupAppCell: View {
                         .fill(Color.primary.opacity(isDropTarget ? 0.22 : 0))
                         .padding(-3)
                 )
-                .dockBadge(dockModel.showBadges ? badges.badge(for: app) : nil, iconSize: iconSize, style: dockModel.badgeStyle)
+                .dockBadge(dockModel.showBadges && bouncer.bouncingID != bounceKey ? badges.badge(for: app) : nil, iconSize: iconSize, style: dockModel.badgeStyle)
                 .activityChip(running == nil ? nil : activity.activity(for: app), iconSize: iconSize)
                 // Where the bounce window goes (the hosting view fills the
                 // overlay, so global is overlay content space).
@@ -593,7 +594,7 @@ private struct GroupAppCell: View {
             AppTileMenu.build(.init(
                 app: app, running: running, isPinned: true, dockModel: dockModel,
                 leading: [("Remove from Group", { dockModel.removeFromGroup(app, groupID: groupID) })],
-                offersDockItems: false))
+                offersDockItems: false, onOpen: { onLaunch(app, nil) }))
         }
     }
 }

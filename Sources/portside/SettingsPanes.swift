@@ -33,7 +33,7 @@ struct CommandCenterSettings: View {
         Form {
             Section {
                 ModuleRows(integrations: integrations, ids: [CommandCenterModule.moduleID])
-                CommandCenterLauncherPreviewCard(shortcut: dockModel.commandCenterHotkey?.displayString, look: look(personal.value.style))
+                CommandCenterLauncherPreviewCard(shortcut: dockModel.commandCenterHotkey?.displayString, look: dockModel.look)
                 HotkeyRecorderButton(
                     title: "Shortcut",
                     chord: dockModel.commandCenterHotkey,
@@ -48,6 +48,7 @@ struct CommandCenterSettings: View {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
                 }
+                PortsideStyleRow()
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Things to try typing")
                     SettingsKeyHints(hints: [
@@ -63,12 +64,6 @@ struct CommandCenterSettings: View {
             Section {
                 SettingsFold("Favorites, aliases and shortcuts", symbol: "star", summary: personalSummary) {
                     CommandCenterPersonalRows(store: personal) { chord in portsideShortcuts.first { $0.chord == chord }?.name }
-                }
-                SettingsFold("Command Center style", symbol: "paintbrush", summary: personal.value.style.title) {
-                    SettingsChoiceCards(selection: Binding(get: { personal.value.style }, set: { personal.setStyle($0) }), choices: CommandCenterStyle.allCases.map { ($0, $0.title) }, columns: 3) {
-                        CommandCenterStylePicture(look: look($0))
-                    }
-                    Text(styleHelp).helperStyle()
                 }
                 SettingsFold("Return key and web search", symbol: "return", summary: returnSummary) {
                     CommandCenterReturnRows(store: personal)
@@ -101,20 +96,6 @@ struct CommandCenterSettings: View {
             }
         }
         .keepsIntegrationsCurrent(integrations)
-    }
-
-    private var styleHelp: String {
-        switch personal.value.style {
-        case .dock: return "Uses your Dock's background and corners, and changes with them."
-        case .menuBar where dockModel.menuBarTriggers.look.shape == .none:
-            return "Your menu bar has no shape, so there is no background to match. Pick one in Menu Bar > Look."
-        case .menuBar: return "Uses your menu bar's background and corners, and changes with them. A see-through color is blurred so results stay readable."
-        case .system: return "Plain macOS glass, whatever the Dock and menu bar look like."
-        }
-    }
-
-    private func look(_ style: CommandCenterStyle) -> DockLook? {
-        style.look(dock: dockModel.look, menuBar: dockModel.menuBarTriggers.look)
     }
 
     private var returnSummary: String {
@@ -242,6 +223,7 @@ struct AppSwitcherSettings: View {
                     Text("Find a window by typing its title")
                     Text("Press / while the switcher is open, then type.").helperStyle()
                 }
+                PortsideStyleRow()
                 Text("Listing windows needs Accessibility, in General > Permissions. Windows on other Spaces may be missing.").helperStyle()
             }
         }
@@ -278,8 +260,8 @@ enum MenuBarPage: String, CaseIterable, Identifiable {
         switch anchor {
         case "Visible", "Hidden", "Always Hidden", "Off screen", "Profiles", "Groups": .layout
         case "Show hidden items", "Open with", "Hide again": .behavior
-        case "Icons", "Portside Bar style", "Portside Bar background", "Menu bar shape", "Menu bar background", "Glass", "Border": .look
-        case "While music plays", "Background while music plays", "Music visualizer": .music
+        case "Icons", "Portside Bar", "Menu bar shape": .look
+        case "While music plays", "Background while music plays", "Music visualizer", "Glass", "Border": .music
         case "Live Activities", "Advanced": .more
         default: nil
         }
@@ -798,18 +780,6 @@ private struct MenuBarLookSection: View {
         dockModel.setMenuBarTriggers(next, persist: persist)
     }
 
-    private func update(_ path: WritableKeyPath<MenuBarLook, DockBackground>) -> (Bool, (inout DockBackground) -> Void) -> Void {
-        { persist, change in
-            var next = dockModel.menuBarTriggers
-            change(&next.look[keyPath: path])
-            dockModel.setMenuBarTriggers(next, persist: persist)
-        }
-    }
-
-    private func cornerSlider(_ path: WritableKeyPath<MenuBarLook, Double>) -> SettingsSlider {
-        SettingsSlider(title: "Corner radius", value: look[keyPath: path], range: MenuBarLook.cornerRange, snap: 1, format: { "\(Int($0)) pt" }, set: { set(path, $0, persist: $1) })
-    }
-
     var body: some View {
         Section {
             HStack(spacing: 10) {
@@ -833,27 +803,19 @@ private struct MenuBarLookSection: View {
         }
         if supportsPortsideBar {
             Section {
-                SettingsChoiceCards(selection: binding(\.barStyle), choices: MenuBarBarStyle.allCases.map { ($0, $0.title) }, columns: 4) {
-                    MenuBarBarStylePicture(style: $0, look: look, dock: dockModel.look)
-                }
-                if look.barStyle == .system || (look.barStyle == .menuBar && look.shape == .none) { cornerSlider(\.barCornerRadius) }
-                if look.barStyle == .menuBar {
-                    Text(look.shape == .none
-                         ? "Uses the menu bar's background below. Pick a menu bar shape to give both one; until then the bar uses the system material."
-                         : "Uses the menu bar's background and corners below, so changing them changes both.").helperStyle()
-                }
                 SettingsSlider(title: "Icon size", value: look.barIconSize, range: MenuBarLook.iconSizeRange, snap: 1, format: { "\(Int($0)) pt" }, set: { set(\.barIconSize, $0, persist: $1) })
             } header: {
-                Text("Portside Bar style").settingsAnchor("Portside Bar style")
-            }
-            if look.barStyle == .custom {
-                DockBackgroundEditor(background: look.barBackground, update: update(\.barBackground), surface: "bar", extra: { cornerSlider(\.barCornerRadius) }, header: { Text("Portside Bar background").settingsAnchor("Portside Bar background") })
+                Text("Portside Bar").settingsAnchor("Portside Bar")
             }
         }
         Section {
             SettingsChoiceCards(selection: binding(\.shape), choices: MenuBarShape.allCases.map { ($0, $0.title) }, columns: 4) {
-                MenuBarShapePicture(shape: $0, look: look)
+                MenuBarShapePicture(shape: $0, dock: dockModel.look)
             }
+            if look.shape != .none || (look.visualizer.playingShape ?? .none) != .none {
+                Toggle("Shadow", isOn: binding(\.shadow))
+            }
+            PortsideStyleRow()
         } header: {
             Text("Menu bar shape").settingsAnchor("Menu bar shape")
         } footer: {
@@ -861,18 +823,6 @@ private struct MenuBarLookSection: View {
             if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
                 Text("Reduce Transparency is on, so macOS may cover this. Change it in System Settings > Accessibility > Display.").footerStyle()
             }
-        }
-        if look.shape != .none || (look.visualizer.playingShape ?? .none) != .none {
-            DockBackgroundEditor(
-                background: look.background,
-                update: update(\.background),
-                surface: "menu bar",
-                extra: {
-                    cornerSlider(\.cornerRadius)
-                    Toggle("Shadow", isOn: binding(\.shadow))
-                },
-                header: { Text("Menu bar background").settingsAnchor("Menu bar background") }
-            )
         }
     }
 }
@@ -904,12 +854,12 @@ private struct MenuBarWhilePlayingSection: View {
             }
             Toggle(isOn: Binding(
                 get: { look.visualizer.playingLook != nil },
-                set: { on in set { $0.visualizer.playingLook = on ? MenuBarPlayingLook(from: $0) : nil } }
+                set: { on in set { $0.visualizer.playingLook = on ? MenuBarPlayingLook(from: dockModel.look, shadow: $0.shadow) : nil } }
             )) {
                 Text("Different look")
                 Text(playingShape == .none
                      ? "Pick a shape above, or a menu bar shape, for the look to show on."
-                     : "Its own background, border, corners and shadow while a song plays. Starts as a copy of the usual look.").helperStyle()
+                     : "Its own background, border, corners and shadow while a song plays. Starts as a copy of your Portside style.").helperStyle()
             }
         } header: {
             Text("While music plays").settingsAnchor("While music plays")

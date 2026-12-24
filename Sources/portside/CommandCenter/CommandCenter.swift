@@ -45,8 +45,8 @@ final class CommandCenter: ObservableObject {
     /// so a result count change grows the panel downward.
     private var anchorTop: NSPoint?
 
-    /// What the panel is drawn on, read each time it opens. nil is system glass.
-    @Published private(set) var look: DockLook?
+    /// What the panel is drawn on, read each time it opens.
+    @Published private(set) var look = PortsideStyle.current(largestCorner: PortsideStyle.commandCenterCorner)
     let hover = CommandCenterHover()
 
     weak var searchField: NSTextField?
@@ -256,7 +256,7 @@ final class CommandCenter: ObservableObject {
 
     private func present() {
         previousApp = NSWorkspace.shared.frontmostApplication
-        let look = sources.look()
+        let look = PortsideStyle.current(largestCorner: PortsideStyle.commandCenterCorner)
         if look != self.look { self.look = look }
         hover.settle()
         let panel = self.panel ?? makePanel()
@@ -669,7 +669,6 @@ final class CommandCenter: ObservableObject {
 
 enum CommandCenterLayout {
     static let width: CGFloat = 640
-    static let cornerRadius: CGFloat = 18
     static let rowHeight: CGFloat = 40
     static let cardHeight: CGFloat = 96
     /// Transparent border around the glass that holds its shadow.

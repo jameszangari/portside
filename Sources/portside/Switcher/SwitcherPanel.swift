@@ -285,8 +285,7 @@ struct SwitcherView: View {
         .padding(.top, state.isWindowList ? SwitcherLayout.listPadding : SwitcherLayout.padding)
         .padding(.horizontal, state.isWindowList ? SwitcherLayout.listPadding : 0)
         .padding(.bottom, isPlainRow ? SwitcherLayout.padding - SwitcherLayout.labelGap - SwitcherLayout.labelHeight : SwitcherLayout.listPadding)
-        .background { SwitcherBackdrop().clipShape(shape) }
-        .glassEffect(.clear, in: shape)
+        .portsideSurface(PortsideStyle.current(), in: shape)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("App Switcher")
     }
@@ -388,24 +387,6 @@ private struct SwitcherSearchField: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Search window titles")
         .accessibilityValue(query)
-    }
-}
-
-/// Shading over the clear glass, fitted so the panel reads like ⌘Tab's over
-/// black and white backdrops: 13 and 189 of 255 in Dark mode, 50 and 234 in
-/// Light (the clear glass alone passes about 33 and 255 in Dark, 50 and 255 in Light).
-private struct SwitcherBackdrop: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        if colorScheme == .dark {
-            ZStack {
-                Color.black.opacity(0.26)
-                Color(white: 1 - 11 / 255).blendMode(.plusDarker)
-            }
-        } else {
-            Color(white: 50 / 255).opacity(0.12)
-        }
     }
 }
 

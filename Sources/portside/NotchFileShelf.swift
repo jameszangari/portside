@@ -193,6 +193,20 @@ struct NotchFileDragSource: NSViewRepresentable {
 
         override func menu(for event: NSEvent) -> NSMenu? { makeMenu() }
 
+        private var backdrop: PortsideMenuBackdrop?
+
+        override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+            super.willOpenMenu(menu, with: event)
+            backdrop = PortsideMenuBackdrop()
+            backdrop?.start(menu)
+        }
+
+        override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
+            super.didCloseMenu(menu, with: event)
+            backdrop?.stop()
+            backdrop = nil
+        }
+
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
             context == .outsideApplication ? .copy : []
         }

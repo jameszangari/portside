@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// One more place Command Center gets rows from (open windows, calendar
 /// events, scripts). `items` reads memory only and must be quick; anything
@@ -70,18 +71,8 @@ final class CommandCenterToast {
 
     func show(_ message: String) {
         guard !message.isEmpty else { return }
-        let label = NSTextField(labelWithString: message)
-        label.font = .systemFont(ofSize: 13, weight: .medium)
-        label.lineBreakMode = .byTruncatingTail
-        label.maximumNumberOfLines = 1
-        let width = min(label.intrinsicContentSize.width, 480)
-        let size = NSSize(width: width + 32, height: 36)
-        let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-        glass.material = .hudWindow
-        glass.state = .active
-        glass.maskImage = Self.mask(height: size.height)
-        label.frame = NSRect(x: 16, y: (size.height - label.intrinsicContentSize.height) / 2, width: width, height: label.intrinsicContentSize.height)
-        glass.addSubview(label)
+        let pill = NSHostingView(rootView: DockLabel(title: message))
+        let size = pill.fittingSize
 
         let panel = self.panel ?? NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         self.panel = panel
@@ -93,7 +84,7 @@ final class CommandCenterToast {
         panel.level = CommandCenterPanel.windowLevel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
         panel.animationBehavior = .none
-        panel.contentView = glass
+        panel.contentView = pill
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
@@ -104,16 +95,5 @@ final class CommandCenterToast {
         let work = DispatchWorkItem { [weak panel] in panel?.orderOut(nil) }
         hide = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.duration, execute: work)
-    }
-
-    private static func mask(height: CGFloat) -> NSImage {
-        let radius = height / 2
-        let image = NSImage(size: NSSize(width: height + 1, height: height), flipped: false) { rect in
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
     }
 }

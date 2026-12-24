@@ -515,9 +515,9 @@ final class StatusItemShelfSurface: NSObject, MenuBarShelfSurface {
         off.target = self
         menu.addItem(off)
         if let button = control?.button, !dividerMode {
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+            menu.popUpStyled(at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
         } else {
-            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            menu.popUpStyled(at: NSEvent.mouseLocation, in: nil)
         }
     }
 

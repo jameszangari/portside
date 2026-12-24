@@ -34,7 +34,6 @@ final class DragOutController {
     /// A drag began (true) or finished, dropped or canceled (false).
     var onDraggingChanged: ((Bool) -> Void)?
     /// The dock's background, so the "Remove" label matches it.
-    var look: (() -> DockLook?)?
 
     private(set) var isDragging = false
     private var token = 0
@@ -82,7 +81,6 @@ final class DragOutController {
         self.removable = removable
         self.onCancel = onCancel
         state.label = label
-        state.look = look?()
         state.preview = preview
         state.size = size
         state.phase = .inside
@@ -237,7 +235,6 @@ final class DragOutState: ObservableObject {
     var label = "Remove"
     var preview = AnyView(EmptyView())
     var size: CGFloat = 48
-    var look: DockLook?
 }
 
 /// The floating item under the cursor for the whole drag. While over the
