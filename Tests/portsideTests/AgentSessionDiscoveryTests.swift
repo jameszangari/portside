@@ -170,6 +170,57 @@ final class AgentSessionDiscoveryTests: XCTestCase {
         XCTAssertNil(sessions.first?.project, "the root folder has no project name")
     }
 
+    // MARK: Bionic
+
+    private func bionic(_ rows: [(id: String, directory: String, head: String, sessionAge: TimeInterval, headAge: TimeInterval?, child: Bool, transient: Bool)],
+                        launched: Date? = nil) throws -> [AgentSession] {
+        var sql = """
+        CREATE TABLE sessions (session_id TEXT, committed_head_entry_id TEXT, session_json TEXT, updated_timestamp INTEGER,
+                               is_transient INTEGER, is_temporary INTEGER, parent_session_id TEXT);
+        CREATE TABLE chat_entries (id TEXT, previous_id TEXT, entry_json TEXT);
+
+        """
+        for row in rows {
+            let created = row.headAge.map { #","createdTimestamp":\#(Self.millis(-$0))"# } ?? ""
+            let fork = row.head == "forkPoint" ? #","forkPoint":"assistantTurnEnd""# : ""
+            sql += """
+            INSERT INTO chat_entries VALUES ('h-\(row.id)', NULL, '{"type":"\(row.head)"\(fork)\(created)}');
+            INSERT INTO sessions VALUES ('\(row.id)', 'h-\(row.id)', '{"sessionParams":{"working_directory":"\(row.directory)"}}',
+                                         \(Self.millis(-row.sessionAge)), \(row.transient ? 1 : 0), 0, \(row.child ? "'parent'" : "NULL"));
+
+            """
+        }
+        let url = try database("ng-sessions.sqlite", sql)
+        return AgentSessionDiscovery.bionicSessions(database: url, hostPID: 9, hostName: "Bionic",
+                                                    launched: launched, scratchRoot: "/Users/me/.lmstudio/apps/bionic/projects")
+    }
+
+    func testBionicRunningFinishedAndChildSessions() throws {
+        let sessions = try bionic([
+            // The row's own time is stale mid-turn; the head entry is fresh.
+            ("running", "/Users/me/.lmstudio/apps/bionic/projects/p/workspace", "message", 600, 5, false, false),
+            ("finished", "/Users/me/autotune", "forkPoint", 60, nil, false, false),
+            ("stopped", "/Users/me/dock", "interrupted", 120, nil, false, false),
+            ("old", "/Users/me/old", "forkPoint", 7200, nil, false, false),
+            ("reviewer", "/Users/me/autotune", "message", 5, 5, true, true),
+        ])
+        let byID = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        XCTAssertEqual(Set(byID.keys), ["bionic:running", "bionic:finished", "bionic:stopped"])
+        XCTAssertEqual(byID["bionic:running"]?.state, .running)
+        XCTAssertEqual(byID["bionic:finished"]?.state, .done)
+        XCTAssertEqual(byID["bionic:stopped"]?.state, .done)
+        XCTAssertNil(byID["bionic:running"]?.project, "Bionic's scratch folder is not a project")
+        XCTAssertEqual(byID["bionic:finished"]?.project, "autotune")
+        XCTAssertEqual(byID["bionic:running"]?.provider.id, "bionic")
+        XCTAssertLessThan(Date().timeIntervalSince(byID["bionic:running"]!.updated), 60, "head entry time wins")
+    }
+
+    func testBionicTurnCutOffByQuitIsDropped() throws {
+        let sessions = try bionic([("cut", "/Users/me/a", "message", 7200, 7200, false, false)],
+                                  launched: Date().addingTimeInterval(-60))
+        XCTAssertTrue(sessions.isEmpty)
+    }
+
     // MARK: ChatGPT
 
     func testChatGPTReplyingThenDone() {

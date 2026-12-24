@@ -323,7 +323,8 @@ final class ListenerDiscoveryTests: XCTestCase {
         let mine = try XCTUnwrap(snapshot.processes.first { $0.pid == getpid() })
         XCTAssertTrue(mine.sockets.contains { $0.port == listeners.port && $0.family == .v6 && $0.hostKind == .loopback })
         // Read-only: every listed process is still there afterwards.
-        for process in snapshot.processes where process.identity.value != nil {
+        // Other test processes running in parallel may end on their own.
+        for process in snapshot.processes where process.identity.value != nil && process.name.value?.hasPrefix("xctest") != true {
             XCTAssertEqual(LibprocProcessInspector().identity(of: process.pid), process.identity)
         }
     }

@@ -39,8 +39,8 @@ Signed with a Developer ID and notarized. macOS asks for each permission only wh
 | 🎵 | **Top Notch** | Hover the notch | Music, agents, meetings, files, clipboard, AirPods | Preview, off by default |
 | 🧭 | **Menu Bar Shelf** | Click the menu bar icon | Hide, group and restyle menu bar items | Experimental |
 | 🌈 | **Music visualizer** | Play a song | The menu bar glows, bounces or waves with the music | Off by default |
-| 🤖 | **Agent status** | Start a coding agent | Claude Code, Codex, OpenCode, T3 Code and ChatGPT progress | With Agents widget or Top Notch |
-| 🔎 | **Command Center** | ⌥Space | Search apps, commands, files, snippets and servers | Optional, off by default |
+| 🤖 | **Agent status** | Start a coding agent | Claude Code, Codex, OpenCode, T3 Code, Bionic and ChatGPT progress, also inside apps that run them | With Agents widget or Top Notch |
+| 🔎 | **Command Center** | ⌥Space | Launch, search, calculate, paste, arrange windows and run scripts | Optional, off by default |
 | 🔀 | **App Switcher** | ⌥Tab | Switch apps or windows, ⌘Tab left alone | Optional, off by default |
 
 <table>
@@ -62,7 +62,7 @@ Signed with a Developer ID and notarized. macOS asks for each permission only wh
   </tr>
   <tr>
     <td><img src="docs/images/app-switcher.svg" alt="App Switcher with an app's window list"></td>
-    <td><img src="docs/images/settings.svg" alt="Settings with a searchable sidebar and a live Dock simulation"></td>
+    <td><img src="docs/images/settings.svg" alt="Settings with a searchable sidebar and a live Dock preview"></td>
   </tr>
 </table>
 
@@ -138,11 +138,11 @@ The menu bar's background moves with the song (Settings > Menu Bar > Music).
 | --- | --- |
 | Top Notch | Portside's sailboat (or a wheel, boxes or dots) while agents work, a count, an alert when one is done or needs you |
 | Dock widget | Provider icon with a spinning ring, a count badge, a check when done |
-| App icons | Working dots on T3 Code, Claude and Codex while their agents run |
+| App icons | Working dots on T3 Code, Claude, Codex, and any app running a Claude Code or Codex job (such as Crate) |
 
-- Works with Claude Code, Codex, OpenCode, T3 Code (including Cursor in T3) and ChatGPT chats.
+- Works with Claude Code, Codex, OpenCode, T3 Code (including Cursor in T3), Bionic (LM Studio) and ChatGPT chats, plus `claude -p` / `codex exec` runs inside other apps (such as Crate), whose dock icon gets the thinking indicator.
 - Click an agent to jump to its exact Terminal or iTerm tab, or its window.
-- Claude Code and Codex CLI need Agent Hooks once (Settings > Widgets), which back up your files first.
+- Connect Claude Code and Codex CLI once in Settings > Widgets. It adds a small hook to their settings and backs them up first.
 
 </details>
 
@@ -153,9 +153,16 @@ One keyboard-first panel that never leaves the current app.
 
 | Built in | Optional modules |
 | --- | --- |
-| Apps, Portside commands, Settings panes, quicklinks, snippets, calculator (`2+2`), emoji (`:rocket`) | Apple Shortcuts, other apps' menu bar items, file names in folders you pick, encrypted clipboard history, Local Servers |
+| Apps, with quit, force quit, hide and restart | **Window layouts:** 23 of them, clear of the dock |
+| macOS Settings, volume, sleep, lock, Trash, dark mode, color picker | **Open windows** by title, and the **menus** of the app you are in |
+| Math, units, dates, time zones, dictionary, emoji | **Clipboard history:** text, plus images and files if you choose; pin and filter |
+| Quicklinks and snippets that take text (`{query}`, `{clipboard}`, `{date}`) | **Snippet keywords** that expand as you type in any app |
+| Web search, listed last and sent only when you pick it | **Script commands**, including ones written for Raycast |
+| Favorites, aliases and a global shortcut for any result | **Schedule** with one-key meeting join, Apple Shortcuts, files, menu bar items, currency rates |
 
-**Local Servers** lists the TCP servers your account runs: search by port, copy the address, open it, or stop it after you confirm. With Local Intelligence on, ask "What's using port 5173?" and Apple's on-device model reads the question. No cloud.
+Anything that loses work (Empty Trash, Quit All Apps, Force Quit) asks first and needs a second Return. Return copies by default; Settings can make it paste. The panel can match your Dock, your menu bar or plain macOS glass.
+
+**Local Servers** lists the TCP servers your account runs: search by port, copy the address, open it, or stop it after you confirm. With Local AI on, ask "What's using port 5173?" and Apple's on-device model reads the question. No cloud.
 
 </details>
 
@@ -171,7 +178,7 @@ One keyboard-first panel that never leaves the current app.
 <details>
 <summary><b>⚙️ Settings and support</b></summary>
 
-- Search every pane (⌘F). Changes apply live, with a simulation or live preview for the Dock, App Switcher, Command Center, menu bar and Top Notch.
+- Search every pane (⌘F). Changes apply live, with a preview for the Dock, App Switcher, Command Center, menu bar and Top Notch.
 - General > Permissions: live status of each grant, Reset All Permissions, restricted mode for work Macs.
 - Portside's own icon in System, Navy, Dark or Light.
 - Daily update checks, in-place install from the signed release.
@@ -182,7 +189,7 @@ One keyboard-first panel that never leaves the current app.
 
 ## Planned
 
-- **Command Center and App Switcher:** more optional tools, an optional ⌘Tab replacement, Dock hover window previews.
+- **Command Center:** text search inside files, a translator, notes. **App Switcher:** an optional ⌘Tab replacement, Dock hover window previews.
 - **Developer tools:** project-aware server manager, smart workspaces, agent supervisor, optional local-only AI.
 - **Menu bar:** reliable hiding from any install location, saved-order restore, per-item overflow, full parity on macOS 27.
 - **Dock:** keyboard navigation, side-dock widget layout, profiles, Trash Option-click Empty, plain file tiles from the native Dock.
@@ -202,15 +209,16 @@ No telemetry, no account. Nothing leaves your Mac except the requests below, and
 | Anthropic | AI Usage with Claude, after you agree | Claude Code's token, to read your usage |
 | GitHub | AI Usage with Copilot, after you agree | GitHub CLI's token, to read your quota |
 | Spotify | Now Playing with Spotify | A cover art request |
+| European Central Bank | Currency Rates in Command Center (off by default) | A request for the day's rates, not what you typed |
 
 | Permission | Used for |
 | --- | --- |
-| Accessibility | Window fitting, native tile menus, App Switcher windows, menu bar items, volume keys |
+| Accessibility | Window fitting, native tile menus, App Switcher windows, menu bar items, volume keys, Command Center pasting, window layouts and snippet keywords |
 | Screen Recording | App Switcher window previews (off by default) |
 | System Audio Recording | Music visualizer and measuring real playback (levels only, never saved) |
-| Calendar | Calendar widget, meeting countdown |
+| Calendar | Calendar widget, meeting countdown, Command Center schedule |
 | Bluetooth | Live AirPods levels (off by default) |
-| Automation | Finder Trash, Open at Login, Now Playing, raising agent terminals |
+| Automation | Finder Trash, dark mode, Open at Login, Now Playing, raising agent terminals |
 | Notifications, Full Disk Access, Keychain | Update alerts, protected folders, clipboard history key |
 
 Files written, what each widget reads, and how Local Servers stays safe: [docs/PRIVACY.md](docs/PRIVACY.md).

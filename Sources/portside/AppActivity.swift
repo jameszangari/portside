@@ -40,8 +40,15 @@ struct ActivityIconSettings: Codable, Equatable {
     /// processes). Opt-in per app from the right-click menu.
     var workingApps: [String] = Self.defaultWorkingApps
 
-    /// Audio workstations keep the output running for their engine.
-    static let defaultMeasuredApps = [
+    /// Audio workstations keep the output running for their engine. Splice
+    /// (Electron) leaves its audio service's stream open after a preview.
+    static let defaultMeasuredApps = previousMeasuredApps + [
+        "com.splice.Splice",
+    ]
+
+    /// The list before Splice joined. A saved list still equal to it was
+    /// never customized, so it moves to the current defaults.
+    static let previousMeasuredApps = [
         "com.ableton.live",
         "com.apple.logic10",
         "com.bitwig.BitwigStudio",
@@ -65,7 +72,8 @@ struct ActivityIconSettings: Codable, Equatable {
         microphone = c.value(.microphone, or: true)
         audio = c.value(.audio, or: true)
         measureAudioPlayback = c.value(.measureAudioPlayback, or: false)
-        measuredApps = c.value(.measuredApps, or: Self.defaultMeasuredApps)
+        let saved = c.value(.measuredApps, or: Self.defaultMeasuredApps)
+        measuredApps = saved == Self.previousMeasuredApps ? Self.defaultMeasuredApps : saved
         working = c.value(.working, or: true)
         workingApps = c.value(.workingApps, or: Self.defaultWorkingApps)
     }
@@ -187,6 +195,7 @@ final class AppActivity: ObservableObject {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                DockVisibleApps.appsChanged()
                 if name == NSWorkspace.didTerminateApplicationNotification,
                    let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                    let id = app.bundleIdentifier, self?.playerPlaying[id] != nil {
@@ -430,12 +439,11 @@ final class AppActivity: ObservableObject {
 
     /// Regular (Dock-visible) apps, keyed by bundle id or path.
     private func dockApps() -> [DockApp] {
-        NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && !$0.isTerminated }
+        DockVisibleApps.current()
             .compactMap { app in
                 let path = app.bundleURL.map { DockBadges.standardPath($0.path) }
                 guard let key = app.bundleIdentifier ?? path else { return nil }
-                return DockApp(pid: app.processIdentifier, key: key, path: path)
+                return DockApp(pid: app.livePID, key: key, path: path)
             }
     }
 

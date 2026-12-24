@@ -7,9 +7,8 @@ import SwiftUI
 
 // MARK: - Container
 
-/// Frame for a preview: a "Simulation" badge so it is never mistaken for live
-/// system state, an optional action button, and an expand button that shows
-/// the same drawing larger in a popover. React analogy: a card component
+/// Frame for a preview: a title that says it is one, an optional action
+/// button, and an expand button that shows the same drawing larger in a popover. React analogy: a card component
 /// that takes its body as children.
 struct SettingsPreviewCard<Content: View>: View {
     let title: String
@@ -32,12 +31,6 @@ struct SettingsPreviewCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(title).font(.system(size: 12, weight: .medium))
-                Text("Simulation")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Capsule().strokeBorder(.secondary.opacity(0.5), lineWidth: 0.5))
-                    .accessibilityLabel("Simulation, not live")
                 Spacer()
                 if let actions { actions }
                 Button {
@@ -98,8 +91,7 @@ private struct PreviewButton: View {
 // MARK: - Dock
 
 /// Where the dock sits and what auto-hide and "keep windows clear" do to a
-/// window. Auto-hide starts hidden; the button simulates the pointer touching
-/// the edge.
+/// window. The button plays the dock hiding and coming back.
 struct DockPlacementPreview: View {
     let edge: DockEdge
     let autoHide: Bool
@@ -121,12 +113,19 @@ struct DockPlacementPreview: View {
                 PreviewDesktop()
                 // A window. Stops at the dock when windows keep clear of it.
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(.background)
-                    .overlay(alignment: .top) {
-                        HStack(spacing: 3) {
-                            ForEach(0..<3, id: \.self) { _ in Circle().fill(.quaternary).frame(width: 5, height: 5) }
-                            Spacer()
-                        }.padding(5)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5))
+                    .overlay(alignment: .topLeading) {
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack(spacing: 4) {
+                                ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0.opacity(0.8)).frame(width: 6, height: 6) }
+                            }
+                            ForEach([0.5, 0.62, 0.4], id: \.self) { share in
+                                Capsule().fill(Color.primary.opacity(0.14)).frame(width: geo.size.width * share, height: 5)
+                            }
+                        }
+                        .padding(8)
+                        .padding(.leading, edge == .left && !windowAvoidsDock ? thickness + 4 : 0)
                     }
                     .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
                     .padding(EdgeInsets(
@@ -138,6 +137,13 @@ struct DockPlacementPreview: View {
                 dock(thickness: thickness, vertical: vertical, size: geo.size)
                 if autoHide && !revealed {
                     edgeGlow(thickness: thickness, size: geo.size)
+                    Text("Move the pointer to this edge and the dock slides in")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: vertical ? geo.size.width * 0.4 : nil)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edgeAlignment)
+                        .padding(18)
                 }
             }
             .animation(previewAnimation(reduceMotion), value: edge)
@@ -196,25 +202,26 @@ struct DockPlacementPreview: View {
     }
 }
 
-/// Card wrapper for the dock preview with the "touch the edge" button.
+/// Card wrapper for the dock preview. The dock starts in view, so the
+/// picture is never an empty desktop.
 struct DockPlacementPreviewCard: View {
     let edge: DockEdge
     let autoHide: Bool
     let reserveSpace: Bool
     let showTrash: Bool
-    @State private var revealed = false
+    @State private var revealed = true
 
     var body: some View {
         SettingsPreviewCard(
             title: "Dock preview",
             summary: summary,
             actions: autoHide
-                ? AnyView(PreviewButton(title: revealed ? "Move pointer away" : "Touch the edge") { revealed.toggle() })
+                ? AnyView(PreviewButton(title: revealed ? "Hide Dock" : "Show Dock") { revealed.toggle() })
                 : nil
         ) {
             DockPlacementPreview(edge: edge, autoHide: autoHide, reserveSpace: reserveSpace, showTrash: showTrash, revealed: revealed)
         }
-        .onChange(of: autoHide) { revealed = false }
+        .onChange(of: autoHide) { revealed = true }
     }
 
     private var summary: String {
@@ -698,8 +705,8 @@ struct MenuBarLivePreview: View {
     }
 
     private var caption: String {
-        guard revealed else { return "Closed: only your Visible items are in the menu bar." }
-        return usesBar ? "Open: hidden items appear in the Portside Bar." : "Open: hidden items appear in the menu bar."
+        guard revealed else { return "Hidden: only the items you keep visible are in the menu bar." }
+        return usesBar ? "Shown: the rest appear in the Portside Bar, just below." : "Shown: the rest appear in the menu bar."
     }
 }
 
@@ -710,9 +717,9 @@ struct MenuBarLivePreviewCard: View {
 
     var body: some View {
         SettingsPreviewCard(
-            title: "Your menu bar",
+            title: "Menu bar preview",
             summary: "Shows your current shape, colors, icon and where hidden items appear.",
-            actions: AnyView(PreviewButton(title: revealed ? "Close" : "Open") { revealed.toggle() })
+            actions: AnyView(PreviewButton(title: revealed ? "Hide Items" : "Show Items") { revealed.toggle() })
         ) {
             MenuBarLivePreview(settings: settings, dock: dock, revealed: revealed)
         }
@@ -724,6 +731,7 @@ struct MenuBarLivePreviewCard: View {
 /// The launcher panel: search field, mixed result kinds, and the shortcut.
 struct CommandCenterLauncherPreview: View {
     let shortcut: String?
+    let look: DockLook?
 
     var body: some View {
         ZStack {
@@ -731,7 +739,7 @@ struct CommandCenterLauncherPreview: View {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    Text("saf").font(.system(size: 13))
+                    Text("cal").font(.system(size: 13))
                     Rectangle().fill(Color.accentColor).frame(width: 1, height: 14)
                     Spacer()
                     if let shortcut {
@@ -743,11 +751,11 @@ struct CommandCenterLauncherPreview: View {
                 }
                 .padding(.horizontal, 10).frame(height: 30)
                 Divider()
-                row("safari", "Safari", "App", selected: true)
-                row("gearshape", "Settings: Safari", "Settings", selected: false)
-                row("link", "Safari Technology Preview", "Quicklink", selected: false)
+                row("calendar", "Calendar", "App", selected: true)
+                row("plus.forwardslash.minus", "Calculator", "App", selected: false)
+                row("link", "Team calendar", "Quicklink", selected: false)
             }
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .modifier(CommandCenterPreviewBackground(look: look))
             .padding(.horizontal, 40).padding(.vertical, 10)
         }
     }
@@ -760,19 +768,53 @@ struct CommandCenterLauncherPreview: View {
             Text(kind).font(.system(size: 10)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 10).frame(height: 24)
-        .background(selected ? Color.accentColor.opacity(0.3) : .clear)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(selected ? 0.12 : 0)).padding(.horizontal, 4))
+    }
+}
+
+/// The panel's background at preview size.
+private struct CommandCenterPreviewBackground: ViewModifier {
+    let look: DockLook?
+
+    func body(content: Content) -> some View {
+        if var small = look {
+            let _ = small.cornerRadius = min(small.cornerRadius * 0.6, 14)
+            content.dockTextScrim(small).dockBackground(small)
+        } else {
+            content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+}
+
+/// One style, as a small search panel.
+struct CommandCenterStylePicture: View {
+    let look: DockLook?
+
+    var body: some View {
+        ZStack {
+            PreviewDesktop()
+            VStack(alignment: .leading, spacing: 5) {
+                Capsule().fill(Color.primary.opacity(0.6)).frame(width: 34, height: 4)
+                RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.2)).frame(height: 8)
+                Capsule().fill(Color.primary.opacity(0.3)).frame(width: 48, height: 4)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .frame(width: 92)
+            .modifier(CommandCenterPreviewBackground(look: look))
+        }
     }
 }
 
 struct CommandCenterLauncherPreviewCard: View {
     let shortcut: String?
+    let look: DockLook?
 
     var body: some View {
         SettingsPreviewCard(
             title: "Command Center preview",
             summary: "A search box over apps, commands, Settings panes and quicklinks. Return opens the highlighted row."
         ) {
-            CommandCenterLauncherPreview(shortcut: shortcut)
+            CommandCenterLauncherPreview(shortcut: shortcut, look: look)
         }
     }
 }

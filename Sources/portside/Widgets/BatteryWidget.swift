@@ -72,6 +72,11 @@ final class BatteryWidget: DockWidget {
     }
 }
 
+extension BatteryWidget {
+    /// Made-up values, for Settings.
+    static var sample: some View { BatteryView(percent: 82, isCharging: false, onAC: false) }
+}
+
 private struct BatteryView: View {
     let percent: Int?
     let isCharging: Bool

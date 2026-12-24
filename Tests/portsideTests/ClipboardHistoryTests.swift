@@ -35,6 +35,14 @@ final class ClipboardHistoryTests: XCTestCase {
             return text
         }
         var failWrite = false
+        var image: Data?
+        var files: [URL] = []
+        var wrotePNG: Data?
+        func write(png: Data) -> Int? {
+            changeCount += 1
+            wrotePNG = png
+            return changeCount
+        }
         func copy(_ text: String?, types: [String] = ["public.utf8-plain-text"]) {
             changeCount += 1
             self.text = text
@@ -376,7 +384,7 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(rig.service.results(for: "clip ALPHA").map(\.text), ["alpha three", "alpha one"])
         XCTAssertEqual(rig.service.results(for: "clip alpha three").map(\.text), ["alpha three"])
         XCTAssertTrue(rig.service.results(for: "alpha").isEmpty, "ordinary queries never show copied text")
-        for i in 0..<20 {
+        for i in 0..<(ClipboardService.resultLimit + 5) {
             rig.clock.date.addTimeInterval(1)
             rig.board.copy("more \(i)")
             rig.service.tick()
@@ -384,6 +392,90 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(rig.service.results(for: "clip").count, ClipboardService.resultLimit)
         rig.service.deactivate()
         XCTAssertTrue(rig.service.results(for: "clip").isEmpty)
+    }
+
+    // MARK: Images, files, pins
+
+    private func picture() throws -> Data {
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 3, bitsPerSample: 8, samplesPerPixel: 4,
+                                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+    }
+
+    func testImagesAndFilesAreSkippedUntilChosen() async throws {
+        let rig = try rig()
+        rig.board.image = try picture()
+        rig.board.copy(nil, types: ["public.png"])
+        rig.service.tick()
+        rig.board.files = [URL(fileURLWithPath: "/tmp/a.txt")]
+        rig.board.copy("a.txt", types: ["public.file-url", "public.utf8-plain-text"])
+        rig.service.tick()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(rig.service.entries.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.imagesURL.path))
+    }
+
+    func testAnImageIsSealedInItsOwnFileCopiedBackAndDeleted() async throws {
+        let rig = try rig()
+        rig.service.setKeepsMedia(true)
+        let png = try picture()
+        rig.board.image = png
+        rig.board.copy(nil, types: ["public.png"])
+        rig.service.tick()
+        for _ in 0..<100 where rig.service.entries.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        let entry = try XCTUnwrap(rig.service.entries.first)
+        XCTAssertEqual(entry.kind, .image)
+        XCTAssertEqual(entry.text, "Image, 4 × 3")
+        XCTAssertTrue(rig.service.textEntries.isEmpty, "the notch lists text only")
+        let sealed = file.imagesURL.appendingPathComponent(entry.id.uuidString + ".bin")
+        let bytes = try Data(contentsOf: sealed)
+        XCTAssertNil(bytes.range(of: Data([0x89, 0x50, 0x4E, 0x47])), "encrypted")
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: sealed.path)[.posixPermissions] as? Int, 0o600)
+        guard case .success = rig.service.copy(entry.id) else { return XCTFail("copy") }
+        XCTAssertNotNil(rig.board.wrotePNG.flatMap(NSBitmapImageRep.init(data:)))
+        _ = rig.service.delete(entry.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sealed.path))
+    }
+
+    func testCopiedFilesKeepPathsAndCanBeFiltered() throws {
+        let rig = try rig()
+        rig.service.setKeepsMedia(true)
+        rig.board.files = [URL(fileURLWithPath: "/tmp/a.txt"), URL(fileURLWithPath: "/tmp/b.txt")]
+        rig.board.copy("a.txt", types: ["public.file-url", "public.utf8-plain-text"])
+        rig.service.tick()
+        XCTAssertEqual(rig.service.entries.first?.files, ["/tmp/a.txt", "/tmp/b.txt"])
+        for text in ["https://example.com/x", "#ff8800", "file cabinet"] {
+            rig.clock.date.addTimeInterval(1)
+            rig.board.copy(text)
+            rig.service.tick()
+        }
+        XCTAssertEqual(rig.service.results(for: "clip files").map(\.kind), [.files])
+        XCTAssertEqual(rig.service.results(for: "clip link").map(\.text), ["https://example.com/x"])
+        XCTAssertEqual(rig.service.results(for: "clip color").map(\.text), ["#ff8800"])
+    }
+
+    func testAPinnedEntryStaysPastTheExpiryAndComesFirst() throws {
+        let rig = try rig()
+        rig.board.copy("keep me")
+        rig.service.tick()
+        let id = try XCTUnwrap(rig.service.entries.first?.id)
+        _ = rig.service.togglePin(id)
+        rig.clock.date.addTimeInterval(1)
+        rig.board.copy("newer")
+        rig.service.tick()
+        XCTAssertEqual(rig.service.entries.map(\.text), ["keep me", "newer"])
+        rig.clock.date.addTimeInterval(60 * 60 * 24 * 40)
+        rig.service.prune()
+        XCTAssertEqual(rig.service.entries.map(\.text), ["keep me"])
+        _ = rig.service.togglePin(id)
+        XCTAssertTrue(rig.service.entries.isEmpty)
+    }
+
+    func testAnOlderFileWithoutKindsStillLoads() throws {
+        let old = Data(#"{"id":"7B0B1A52-27F7-4B5B-9D0B-0C9E6A6F2F11","text":"hi","date":5}"#.utf8)
+        let entry = try JSONDecoder().decode(ClipboardEntry.self, from: old)
+        XCTAssertEqual(entry.kind, .text)
+        XCTAssertFalse(entry.pinned)
     }
 
     func testRowsCopyByIDAreSessionOnlyAndDeleteStaysOpen() throws {

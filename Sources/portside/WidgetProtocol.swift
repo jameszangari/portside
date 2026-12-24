@@ -9,8 +9,8 @@ enum WidgetSize: Int, Codable, Comparable, Identifiable {
     var title: String {
         switch self {
         case .small: "Small"
-        case .medium: "Wide"
-        case .large: "Extra Wide"
+        case .medium: "Medium"
+        case .large: "Large"
         }
     }
 
@@ -312,8 +312,8 @@ struct WidgetSizePicker: View {
     }
 }
 
-/// A rounded outline in the size's aspect ratio with a small mark in the
-/// corner, like the iOS size icons.
+/// A rounded outline in the size's aspect ratio with the first letter of
+/// its name.
 private struct WidgetSizeIcon: View {
     let size: WidgetSize
 
@@ -323,11 +323,9 @@ private struct WidgetSizeIcon: View {
         RoundedRectangle(cornerRadius: 4, style: .continuous)
             .strokeBorder(Color.primary.opacity(0.85), lineWidth: 1.5)
             .frame(width: width, height: height)
-            .overlay(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(Color.primary.opacity(0.85))
-                    .frame(width: 4, height: 4)
-                    .padding(3.5)
+            .overlay {
+                Text(size.title.prefix(1))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
             }
     }
 }

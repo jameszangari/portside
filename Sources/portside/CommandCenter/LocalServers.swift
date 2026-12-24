@@ -528,7 +528,7 @@ final class LocalServersModule: PortsideModule {
 
     let id = LocalServersModule.moduleID
     let title = "Local Servers"
-    let summary = "Finds TCP servers your account runs (port, process, PID, address) in Command Center when you search a port, or type port or server. Lists with lsof when you search, refresh or stop. Stop Server confirms and validates one owned process before SIGTERM; only a timeout offers separately confirmed Force Stop (SIGKILL), warning about data loss."
+    let summary = "For developers: type port or server to see what is running on this Mac, and stop it."
     let fallback = "Command Center and the dock work the same without it."
     let dependencies: [ModuleDependency] = [.module(CommandCenterModule.moduleID)]
 

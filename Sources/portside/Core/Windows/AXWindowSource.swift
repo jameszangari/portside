@@ -220,9 +220,9 @@ private func axWindowSourceCallback(_ observer: AXObserver, _ element: AXUIEleme
 extension RunningAppRecord {
     init(_ app: NSRunningApplication) {
         self.init(
-            pid: app.processIdentifier,
+            pid: app.livePID,
             bundleIdentifier: app.bundleIdentifier,
-            name: app.localizedName ?? app.bundleURL?.deletingPathExtension().lastPathComponent ?? "pid \(app.processIdentifier)",
+            name: app.localizedName ?? app.bundleURL?.deletingPathExtension().lastPathComponent ?? "pid \(app.livePID)",
             launchDate: app.launchDate,
             isHidden: app.isHidden
         )
@@ -242,7 +242,7 @@ extension WindowRegistry {
             currentApps: { [weak runningApps] in
                 var apps = runningApps?.apps.map(RunningAppRecord.init) ?? []
                 if runningApps?.includesSelf == true { apps.append(RunningAppRecord(.current)) }
-                return (apps, NSWorkspace.shared.frontmostApplication?.processIdentifier)
+                return (apps, NSWorkspace.shared.frontmostApplication?.livePID)
             },
             currentDisplays: AXWindowSource.currentDisplays
         )

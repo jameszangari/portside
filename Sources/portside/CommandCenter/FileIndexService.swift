@@ -230,7 +230,7 @@ final class FileIndexService: ObservableObject {
 
     var unavailableReason: String? {
         if !isActive { return "Files is turned off." }
-        if roots.isEmpty { return "Choose a folder to search in Settings > General > Command Center." }
+        if roots.isEmpty { return "Choose a folder to search in Settings > Command Center > Searchable folders." }
         return nil
     }
 
@@ -442,7 +442,7 @@ final class FilesModule: PortsideModule {
 
     let id = FilesModule.moduleID
     let title = "Files"
-    let summary = "Searches the names of files and folders inside the folders you choose in Settings > General > Command Center, from Command Center. Names only, no contents, no full-disk scan, symbolic links are not followed. The index lives in memory, is rebuilt in the background when a chosen folder changed, and is dropped when you remove the folder or turn this off."
+    let summary = "Find files and folders by name, inside the folders you choose."
     let fallback = "Command Center, Spotlight and Finder search work the same without it."
     let dependencies: [ModuleDependency] = [.module(CommandCenterModule.moduleID)]
 

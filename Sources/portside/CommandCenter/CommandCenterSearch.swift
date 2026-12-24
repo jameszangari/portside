@@ -12,9 +12,9 @@ struct CommandCenterResultID: Hashable, Comparable, Sendable, CustomStringConver
 
     private init(unchecked rawValue: String) { self.rawValue = rawValue }
 
-    /// Read back from the history file: only the four known prefixes.
+    /// Read back from a saved file: only results that outlive one session.
     init?(rawValue: String) {
-        let prefixes = ["command:", "app:", "settings:", "quicklink:", "snippet:", "shortcut:"]
+        let prefixes = ["command:", "app:", "settings:", "quicklink:", "snippet:", "shortcut:", "script:", "pane:", "tool:"]
         guard let prefix = prefixes.first(where: rawValue.hasPrefix), rawValue.count > prefix.count else { return nil }
         self.rawValue = rawValue
     }
@@ -43,6 +43,18 @@ struct CommandCenterResultID: Hashable, Comparable, Sendable, CustomStringConver
     /// `clip:<uuid>`, session only (copied text never reaches history).
     static func clipboard(_ id: UUID) -> Self { Self(unchecked: "clip:\(id.uuidString.lowercased())") }
 
+    /// `script:<path>` of a script command.
+    static func script(_ path: String) -> Self { Self(unchecked: "script:\(path)") }
+
+    /// `pane:<id>` of a macOS System Settings pane.
+    static func systemPane(_ id: String) -> Self { Self(unchecked: "pane:\(id)") }
+
+    /// `tool:<name>`: a row that starts a tool ("Clipboard History" types `clip`).
+    static func tool(_ name: String) -> Self { Self(unchecked: "tool:\(name)") }
+
+    /// Rows a provider makes for one session (`window:3`, `event:…`, `menu:…`).
+    static func session(_ kind: String, _ key: String) -> Self { Self(unchecked: "\(kind):\(key)") }
+
     static func server(_ key: String) -> Self { Self(unchecked: "server:\(key)") }
 
     static let portLookup = Self(unchecked: "lookup:port")
@@ -65,6 +77,10 @@ struct CommandInvocation: Equatable, Sendable {
     var input: CommandInput = .none
     /// Success keeps the panel open (a refresh that updates its rows).
     var staysOpen = false
+    /// Asked before running; Return again runs it. nil runs right away.
+    var confirmation: String?
+    /// Success shows the row's details (a script's output).
+    var opensDetails = false
 }
 
 /// A query plus the generation it belongs to. Results from an older
@@ -74,6 +90,26 @@ struct CommandCenterSearchRequest: Equatable, Sendable {
     let query: String
     /// A catalog refresh re-ran the same query: keep the selected row.
     var preservesSelection = false
+}
+
+/// The groups of the empty query, in order.
+enum CommandCenterSection: Int {
+    case upNext, favorites, suggestions, commands
+
+    static func of(_ item: CommandCenterItem) -> CommandCenterSection {
+        if item.kind == .event { return .upNext }
+        if item.favoriteOrder != nil { return .favorites }
+        return item.usage > 0 ? .suggestions : .commands
+    }
+
+    var title: String {
+        switch self {
+        case .upNext: return "Up next"
+        case .favorites: return "Favorites"
+        case .suggestions: return "Suggestions"
+        case .commands: return "Commands"
+        }
+    }
 }
 
 // MARK: - Ranking
@@ -97,6 +133,8 @@ enum CommandCenterRanker {
         case initials
         /// The query's letters appear in order in the title.
         case fuzzy
+        /// Always offered last for any query ("Search the web for …").
+        case fallback
 
         static func < (lhs: Tier, rhs: Tier) -> Bool { lhs.rawValue < rhs.rawValue }
     }
@@ -131,14 +169,22 @@ enum CommandCenterRanker {
         terms(query).joined(separator: " ")
     }
 
-    static func match(_ item: CommandCenterItem, terms: [String]) -> Match? {
+    static func match(_ item: CommandCenterItem, terms: [String], query: String = "") -> Match? {
         guard !terms.isEmpty else { return Match(tier: .exact) }
+        if item.isFallback { return Match(tier: .fallback, spread: item.answerOrder) }
         if let answer = item.answers, answer == terms.joined(separator: " ") {
             return Match(tier: .answer, spread: item.kind == .lookup ? 1 : item.answerOrder)
         }
         let title = normalize(item.title)
         let titleWords = words(title)
         let joined = terms.joined(separator: " ")
+        if let alias = item.alias, !alias.isEmpty {
+            // An alias is a choice the person made, so it beats a title.
+            let words = words(normalize(alias)).joined(separator: " ")
+            if words == joined { return Match(tier: .exact, spread: -1) }
+            if words.hasPrefix(joined) { return Match(tier: .titlePrefix) }
+        }
+        if item.argumentText(in: query) != nil { return Match(tier: .titlePrefix) }
         if titleWords.joined(separator: " ") == joined { return Match(tier: .exact) }
         if titleWords.joined(separator: " ").hasPrefix(joined) { return Match(tier: .titlePrefix) }
         if terms.allSatisfy({ term in titleWords.contains { $0.hasPrefix(term) } }) { return Match(tier: .titleWords) }
@@ -188,9 +234,13 @@ enum CommandCenterRanker {
         var scored: [(match: Match, item: CommandCenterItem)] = []
         for (index, item) in items.enumerated() {
             if index % 64 == 0, isCancelled() { return nil }
-            if let match = match(item, terms: terms) { scored.append((match, item)) }
+            if let match = match(item, terms: terms, query: query) { scored.append((match, item)) }
         }
         if isCancelled() { return nil }
+        // "5 mi in km" holds a number, but it asked for the answer it got.
+        if scored.contains(where: { $0.match.tier == .answer && $0.item.kind.isQuickAnswer }) {
+            scored.removeAll { $0.item.matchesServerQueries && $0.match.tier == .keywords }
+        }
         scored.sort { lhs, rhs in
             if lhs.match.tier != rhs.match.tier { return lhs.match.tier < rhs.match.tier }
             if lhs.match.spread != rhs.match.spread { return lhs.match.spread < rhs.match.spread }
@@ -204,7 +254,16 @@ enum CommandCenterRanker {
     /// snippets wait for a typed query. Apps appear once
     /// typed or used, so the first screen is not a list of every app.
     static func defaultOrder(_ items: [CommandCenterItem]) -> [CommandCenterItem] {
-        items.filter { !$0.kind.requiresQuery && ($0.usage > 0 || $0.kind != .application) }.sorted { lhs, rhs in
+        items.filter { item in
+            if item.isFallback { return false }
+            if item.kind == .event { return item.showsUnprompted }
+            if item.favoriteOrder != nil { return true }
+            return !item.kind.requiresQuery && (item.usage > 0 || !item.kind.waitsForUse)
+        }.sorted { lhs, rhs in
+            let left = CommandCenterSection.of(lhs), right = CommandCenterSection.of(rhs)
+            if left != right { return left.rawValue < right.rawValue }
+            if let first = lhs.favoriteOrder, let second = rhs.favoriteOrder, first != second { return first < second }
+            if left == .upNext { return lhs.answerOrder < rhs.answerOrder }
             let leftUsed = lhs.usage > 0, rightUsed = rhs.usage > 0
             if leftUsed != rightUsed { return leftUsed }
             return precedes(lhs, rhs)

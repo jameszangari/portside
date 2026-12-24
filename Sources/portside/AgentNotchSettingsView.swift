@@ -19,17 +19,16 @@ struct AgentNotchSettingsView: View {
     var body: some View {
         // The preview stays in view while the sections scroll under it.
         VStack(spacing: 0) {
-            if model.showAgentNotch {
-                NotchSettingsPreview(preferences: preferences, scene: scene)
-                    .padding(.horizontal, 20).padding(.top, 14)
-                Divider()
-            }
+            // Off, it shows the open shelf, so you can see what you would get.
+            NotchSettingsPreview(preferences: preferences, scene: model.showAgentNotch ? scene : .page(.widgets))
+                .padding(.horizontal, 20).padding(.top, 14)
+            Divider()
             Form {
                 Section {
                     Toggle(isOn: Binding(get: { model.showAgentNotch }, set: { model.setShowAgentNotch($0) })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Top Notch")
-                            Text("Your music, agents and alerts around the notch. Hover the notch to open the shelf.").helperStyle()
+                            Text("Shows your music, agents and alerts beside the notch. Point at the notch to open the shelf\(model.showAgentNotch ? "." : ", as above.")").helperStyle()
                         }
                     }
                     .settingsAnchor("Top Notch")
@@ -47,7 +46,7 @@ struct AgentNotchSettingsView: View {
         "Music": .card(.music),
         "Agents": .page(.agents),
         "Files": .page(.files),
-        "Hotkeys": .strip,
+        "Keyboard shortcuts": .strip,
         "Volume and brightness": .volume,
         "Look and feel": .card(.music),
         "Displays": .strip,
@@ -68,7 +67,8 @@ struct AgentNotchSettingsView: View {
         Section {
             SettingsFold("Strip", symbol: "capsule", summary: stripSummary, isOpen: folded("Strip")) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Order: the first two that are running share the strip, left and right")
+                    Text("What shows beside the notch, most important first")
+                    Text("There is room for two at a time, one on each side.").helperStyle()
                     ForEach(Array(preferences.stripOrder.enumerated()), id: \.element) { index, activity in
                         HStack(spacing: 8) {
                             Text("\(index + 1).").monospacedDigit().foregroundStyle(.secondary).frame(width: 18, alignment: .trailing)
@@ -86,30 +86,34 @@ struct AgentNotchSettingsView: View {
             }
             SettingsFold("Shelf", symbol: "rectangle.topthird.inset.filled", summary: shelfSummary, isOpen: folded("Shelf")) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Tabs")
+                    Text("Pages inside the open shelf")
                     ForEach(Array(preferences.shelfPages.order.enumerated()), id: \.element) { index, page in
                         shelfPageRow(page, index: index)
                     }
                 }
-                Picker("Opens on", selection: binding(\.shelfPages.start)) {
+                Picker("Page it opens on", selection: binding(\.shelfPages.start)) {
                     ForEach(NotchShelfStartPage.allCases) { Text($0.title).tag($0) }
                 }
-                Picker("Widgets page, left", selection: binding(\.shelfLeadingWidget)) {
+                Picker("Left side of the Widgets page", selection: binding(\.shelfLeadingWidget)) {
                     ForEach(NotchShelfSlot.allCases) { Text($0.title).tag($0) }
                 }
-                Picker("Widgets page, right", selection: binding(\.shelfTrailingWidget)) {
+                Picker("Right side of the Widgets page", selection: binding(\.shelfTrailingWidget)) {
                     ForEach(NotchShelfSlot.allCases) { Text($0.title).tag($0) }
                 }
                 Picker("Agent card shows", selection: binding(\.agentCard)) {
-                    ForEach(NotchAgentCard.allCases) { Text($0 == .latest ? "Latest" : "All").tag($0) }
+                    ForEach(NotchAgentCard.allCases) { Text($0 == .latest ? "The latest agent" : "All agents").tag($0) }
                 }
                 .pickerStyle(.segmented)
             }
             SettingsFold("Alerts", symbol: "bell.badge", summary: alertsSummary, isOpen: folded("Alerts")) {
-                Picker("Meeting soon", selection: binding(\.meetingMinutes)) {
+                Text("An alert takes the right side of the notch for 4 seconds.").helperStyle()
+                Picker(selection: binding(\.meetingMinutes)) {
                     ForEach(NotchMeetingSoon.choices, id: \.self) { minutes in
                         Text(minutes == 0 ? "Off" : "\(minutes) min before").tag(minutes)
                     }
+                } label: {
+                    Text("Meeting soon")
+                    Text("Reads your calendar. Shows a timer once the meeting starts.").helperStyle()
                 }
                 .disabled(model.restrictedMode)
                 Toggle("Agent finished or needs you", isOn: binding(\.alertAgents))
@@ -125,7 +129,10 @@ struct AgentNotchSettingsView: View {
                         ForEach(AgentNotchSettings.batteryLowChoices, id: \.self) { Text("\($0)%").tag($0) }
                     }
                 }
-                Toggle("Live AirPods levels", isOn: binding(\.airPodsLive))
+                Toggle(isOn: binding(\.airPodsLive)) {
+                    Text("Update AirPods levels right away")
+                    Text("Listens over Bluetooth, so macOS asks first. Off, levels update every 5 minutes.").helperStyle()
+                }
                     .disabled(model.restrictedMode)
                 if model.restrictedMode {
                     Text("Off in restricted mode: meetings read your calendar and live AirPods levels scan Bluetooth.").helperStyle()
@@ -133,7 +140,6 @@ struct AgentNotchSettingsView: View {
                     Text("Bluetooth access is off for Portside. Turn it on in System Settings > Privacy & Security > Bluetooth.").helperStyle()
                 }
                 Toggle("Rain or snow soon", isOn: binding(\.alertWeather))
-                Text("Alerts take the strip's right side for 4 seconds. Meetings need Calendar access (Widgets > Calendar) and show a timer while they run. AirPods and Beats levels come from System Information, every 5 minutes and when the AirPods tab opens, with no permission; Live AirPods levels also listens for the levels your AirPods broadcast over Bluetooth and updates within seconds, and asks for Bluetooth access the first time.").helperStyle()
             }
             SettingsFold("Music", symbol: "music.note", summary: musicSummary, isOpen: folded("Music")) {
                 Toggle("Show music", isOn: binding(\.showMedia))
@@ -142,23 +148,26 @@ struct AgentNotchSettingsView: View {
                         ForEach(NotchMusicStyle.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    Toggle("Drag the progress bar to seek", isOn: binding(\.musicSeeking))
-                    Toggle("Tint with album colors", isOn: binding(\.musicTint))
-                    Toggle("Show the song when it changes", isOn: binding(\.musicBanner))
-                    Toggle("Hide when paused", isOn: binding(\.musicHideWhenPaused))
+                    Toggle("Drag the progress bar to skip ahead or back", isOn: binding(\.musicSeeking))
+                    Toggle("Color it like the album cover", isOn: binding(\.musicTint))
+                    Toggle("Show the title when a new song starts", isOn: binding(\.musicBanner))
+                    Toggle("Hide while paused", isOn: binding(\.musicHideWhenPaused))
                 }
             }
             SettingsFold("Agents", symbol: "sparkles", summary: agentsSummary, isOpen: folded("Agents")) {
                 Picker("Working animation", selection: binding(\.thinking)) {
                     ForEach(NotchThinkingStyle.allCases) { Text($0.title).tag($0) }
                 }
-                Toggle("Claude Code", isOn: binding(\.claude))
-                Toggle("Codex", isOn: binding(\.codex))
-                Toggle("OpenCode", isOn: binding(\.opencode))
-                Toggle("Cursor (in T3)", isOn: binding(\.cursor))
-                Toggle("Copilot", isOn: binding(\.copilot))
-                Toggle("ChatGPT", isOn: binding(\.chatgpt))
-                Picker("Show", selection: binding(\.filter)) {
+                Text("Which agents to show")
+                agentToggle("Claude Code", "claude", \.claude)
+                agentToggle("Codex", "codex", \.codex)
+                agentToggle("OpenCode", nil, \.opencode)
+                agentToggle("Cursor (in T3)", nil, \.cursor)
+                agentToggle("Copilot", nil, \.copilot)
+                agentToggle("ChatGPT", "chatgpt", \.chatgpt)
+                agentToggle("Bionic", "bionic", \.bionic)
+                Text("Claude Code and Codex must be connected once, in Settings > Widgets.").helperStyle()
+                Picker("Sessions to list", selection: binding(\.filter)) {
                     ForEach(AgentNotchFilter.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("Include finished sessions", isOn: binding(\.showFinished))
@@ -169,44 +178,46 @@ struct AgentNotchSettingsView: View {
                         }
                     }
                 }
-                Stepper("Sessions in the list: \(preferences.maxSessions)", value: binding(\.maxSessions), in: 2...10)
-                Toggle("Show project names", isOn: binding(\.showProject))
-                Toggle("Show provider names", isOn: binding(\.showProviderNames))
-                Toggle("Show terminal or editor", isOn: binding(\.showHost))
-                Toggle("Show time since activity", isOn: binding(\.showUpdated))
-                Toggle("Show plan usage", isOn: binding(\.showUsage))
+                Stepper("Most sessions to list: \(preferences.maxSessions)", value: binding(\.maxSessions), in: 2...10)
+                Text("What to say about each session")
+                Toggle("Project name", isOn: binding(\.showProject))
+                Toggle("Agent name", isOn: binding(\.showProviderNames))
+                Toggle("Terminal or editor it runs in", isOn: binding(\.showHost))
+                Toggle("Time since it last did something", isOn: binding(\.showUpdated))
+                Toggle("How much of your plan is used", isOn: binding(\.showUsage))
                 Toggle("Close the shelf after opening a session", isOn: binding(\.collapseAfterFocus))
-                Text("Claude Code and Codex need Agent Hooks in Settings > Widgets; T3 Code and OpenCode are read directly.").helperStyle()
             }
             SettingsFold("Files", symbol: "tray", summary: filesSummary, isOpen: folded("Files")) {
+                Text("Drag files onto the notch to hold them for later. The files themselves stay where they are.").helperStyle()
                 Picker("Keep files for", selection: binding(\.filesKeep)) {
                     ForEach(NotchFilesKeep.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle(isOn: binding(\.filesRemoveAfterDrag)) {
                     Text("Remove a file after dragging it out")
-                    Text("Off keeps it on the shelf to drop again.").helperStyle()
+                    Text("Off, it stays so you can drop it again.").helperStyle()
                 }
-                Text("Drag files onto the notch to hold them. Only a link is kept: the files stay where they are.").helperStyle()
             }
-            SettingsFold("Hotkeys", symbol: "command", summary: hotkeysSummary, isOpen: folded("Hotkeys")) {
+            SettingsFold("Keyboard shortcuts", symbol: "command", summary: hotkeysSummary, isOpen: folded("Keyboard shortcuts")) {
                 shelfHotkey("Open or close the shelf", \.shelfToggleHotkey)
                 shelfHotkey("Open on Files", \.shelfFilesHotkey)
                 shelfHotkey("Search clipboard", \.shelfClipboardHotkey)
-                Picker("Opened by a hotkey, stays for", selection: binding(\.hotkeyOpenSeconds)) {
+                Picker(selection: binding(\.hotkeyOpenSeconds)) {
                     ForEach(AgentNotchSettings.hotkeyOpenChoices, id: \.self) { seconds in
                         Text(seconds < 60 ? "\(seconds) seconds" : seconds == 60 ? "1 minute" : "\(seconds / 60) minutes").tag(seconds)
                     }
+                } label: {
+                    Text("Stay open for")
+                    Text("After opening with a shortcut. Esc or a click outside closes it sooner.").helperStyle()
                 }
-                Text("None are set. A shelf a hotkey opens stays when the pointer leaves, until this time runs out or you press Escape or click outside. Search clipboard puts up a search field on the Clipboard page: type, then Return copies the first match.").helperStyle()
             }
             SettingsFold("Volume and brightness", symbol: "speaker.wave.2", summary: levelsSummary, isOpen: folded("Volume and brightness")) {
                 Toggle("Show volume changes", isOn: binding(\.hudVolume))
                 Toggle(isOn: binding(\.hudBrightness)) {
                     Text("Show brightness changes")
-                    Text("Built-in display only. Automatic brightness changes are skipped.").helperStyle()
+                    Text("For the built-in display, when you change it yourself.").helperStyle()
                 }
                 Toggle(isOn: binding(\.hudReplaceSystem)) {
-                    Text("Replace the macOS indicator")
+                    Text("Hide the macOS one")
                     Text(replaceHelp).helperStyle()
                 }
                 .disabled(model.restrictedMode || !(preferences.hudVolume || preferences.hudBrightness))
@@ -224,7 +235,7 @@ struct AgentNotchSettingsView: View {
                 slider("Text size", \.fontSize, 10...16, unit: "pt")
                 slider("Card spacing", \.rowSpacing, 4...16, unit: "pt")
                 Toggle("Border", isOn: binding(\.showBorder))
-                Toggle("Use provider colors", isOn: binding(\.providerColors))
+                Toggle("Give each agent its own color", isOn: binding(\.providerColors))
                 Button {
                     accentOpen.toggle()
                 } label: {
@@ -246,11 +257,11 @@ struct AgentNotchSettingsView: View {
                         model.updateAgentNotch { $0.accent = color }
                     }
                 }
-                slider("Hover delay", \.shelfHoverDelay, 0...1, unit: "ms", milliseconds: true)
-                slider("Collapse delay", \.shelfCollapseDelay, 0.1...2, unit: "ms", milliseconds: true)
-                Toggle("Haptic feedback on hover", isOn: binding(\.shelfHaptics))
+                slider("Wait before opening", \.shelfHoverDelay, 0...1, milliseconds: true)
+                slider("Wait before closing", \.shelfCollapseDelay, 0.1...2, milliseconds: true)
+                Toggle("Trackpad tap when it opens", isOn: binding(\.shelfHaptics))
                 Toggle("Animate", isOn: binding(\.animate))
-                if preferences.animate { slider("Animation duration", \.animationDuration, 0.1...0.5, unit: "ms", milliseconds: true) }
+                if preferences.animate { slider("Animation time", \.animationDuration, 0.1...0.5, milliseconds: true) }
             }
             SettingsFold("Displays", symbol: "display.2", summary: displaysSummary, isOpen: folded("Displays")) {
                 Picker("Show on", selection: binding(\.display)) {
@@ -275,11 +286,11 @@ struct AgentNotchSettingsView: View {
 
     private var stripSummary: String {
         let order = preferences.stripOrder.map { $0 == .meeting ? "meeting" : $0.title.lowercased() }.joined(separator: ", ")
-        return "\(order.prefix(1).uppercased() + order.dropFirst()), \(Int(preferences.compactWidth)) pt"
+        return "Beside the notch: \(order)"
     }
 
     private var lookSummary: String {
-        "\(Int(preferences.compactHeight)) pt high, hover \(Int((preferences.shelfHoverDelay * 1000).rounded())) ms, collapse \(Int((preferences.shelfCollapseDelay * 1000).rounded())) ms"
+        "Size, colors, and how fast it opens"
     }
 
     private var displaysSummary: String {
@@ -287,7 +298,7 @@ struct AgentNotchSettingsView: View {
     }
 
     private var shelfSummary: String {
-        "\(preferences.shelfLeadingWidget.title) and \(preferences.shelfTrailingWidget.title), opens on \(preferences.shelfPages.start.title.lowercased())"
+        "What you see when it opens: \(preferences.shelfLeadingWidget.title) and \(preferences.shelfTrailingWidget.title)"
     }
 
     private var filesSummary: String {
@@ -297,13 +308,13 @@ struct AgentNotchSettingsView: View {
 
     private var levelsSummary: String {
         let shown = settingsList([("Volume", preferences.hudVolume), ("brightness", preferences.hudBrightness)])
-        return preferences.hudReplaceSystem && !model.restrictedMode && shown != "Off" ? shown + ", replaces macOS" : shown
+        return preferences.hudReplaceSystem && !model.restrictedMode && shown != "Off" ? shown + ", hides the macOS one" : shown
     }
 
     private var replaceHelp: String {
         if model.restrictedMode { return "Off in restricted mode: it reads the volume and brightness keys." }
-        if preferences.hudReplaceSystem && !accessibility.isTrusted { return "Needs Accessibility to take the volume and brightness keys. Until then macOS shows its own." }
-        return "Portside takes the volume and brightness keys and sets the level itself, so only the notch shows it. Off, macOS shows its own indicator too."
+        if preferences.hudReplaceSystem && !accessibility.isTrusted { return "Needs Accessibility to handle the volume and brightness keys. Until then macOS shows its own." }
+        return "Only the notch shows the level: Portside handles the volume and brightness keys itself. Off, you see both."
     }
 
     /// One shelf hotkey row, with why it may not work under it.
@@ -342,19 +353,40 @@ struct AgentNotchSettingsView: View {
     private var musicSummary: String {
         guard preferences.showMedia else { return "Off" }
         var parts = [preferences.musicStyle == .vinyl ? "Vinyl" : "Album art"]
-        if preferences.musicSeeking { parts.append("seeking") }
-        if preferences.musicTint { parts.append("album tint") }
-        if preferences.musicBanner { parts.append("song banner") }
+        if preferences.musicSeeking { parts.append("skip by dragging") }
+        if preferences.musicTint { parts.append("album colors") }
+        if preferences.musicBanner { parts.append("new song title") }
         return parts.joined(separator: ", ")
     }
 
     private var agentsSummary: String {
         let names: [(String, Bool)] = [("Claude", preferences.claude), ("Codex", preferences.codex), ("OpenCode", preferences.opencode),
                                        ("Cursor", preferences.cursor), ("Copilot", preferences.copilot),
-                                       ("ChatGPT", preferences.chatgpt)]
+                                       ("ChatGPT", preferences.chatgpt), ("Bionic", preferences.bionic)]
         let on = names.filter(\.1).map(\.0)
         let who = on.count == names.count ? "All agents" : on.isEmpty ? "No agents" : on.joined(separator: ", ")
         return "\(who), \(preferences.filter.title.lowercased())"
+    }
+
+    private func agentToggle(_ title: String, _ provider: String?, _ key: WritableKeyPath<AgentNotchSettings, Bool>) -> some View {
+        Toggle(isOn: binding(key)) {
+            HStack(spacing: 8) {
+                // Its own app's icon, or a letter for an agent that only
+                // runs inside other apps (its icon would be theirs).
+                Group {
+                    if let provider {
+                        ProviderLogo(provider: .named(provider), side: 18)
+                    } else {
+                        Text(title.prefix(1))
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .frame(width: 18, height: 18)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                    }
+                }
+                .accessibilityHidden(true)
+                Text(title)
+            }
+        }
     }
 
     private func shelfPageRow(_ page: NotchShelfPage, index: Int) -> some View {
@@ -398,7 +430,7 @@ struct AgentNotchSettingsView: View {
             snap: percent ? 0.01 : milliseconds ? 0.05 : 1,
             format: { value in
                 if percent { return "\(Int((value * 100).rounded()))%" }
-                if milliseconds { return "\(Int((value * 1000).rounded())) ms" }
+                if milliseconds { return settingsSeconds(value) }
                 return "\(Int(value.rounded())) \(unit)"
             },
             set: { value, persist in model.updateAgentNotch({ $0[keyPath: key] = value }, persist: persist) }

@@ -160,6 +160,13 @@ final class WeatherWidget: DockWidget {
     }
 }
 
+extension WeatherWidget {
+    /// Made-up values, for Settings.
+    static var sample: some View {
+        WeatherView(temperature: Locale.current.measurementSystem == .us ? 72 : 22, symbol: "cloud.sun", place: "Home")
+    }
+}
+
 private struct WeatherView: View {
     let temperature: Double?
     let symbol: String

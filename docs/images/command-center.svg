@@ -55,5 +55,5 @@
   <rect class="soft" x="62" y="182" width="18" height="18" rx="4"/>
   <text class="t" x="90" y="190">2 + 2 = 4</text><text class="tm" x="90" y="202">Calculator, copy result</text>
   <text class="label" x="24" y="252">Command Center</text>
-  <text class="hint" x="24" y="272">Apps, commands, files, snippets, servers, math, emoji</text>
+  <text class="hint" x="24" y="272">Apps, windows, clipboard, snippets, scripts, math, servers</text>
 </svg>

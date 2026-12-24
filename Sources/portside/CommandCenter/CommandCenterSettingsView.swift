@@ -2,26 +2,46 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings > General > Command Center: quicklinks and search history.
-/// Edits save as you type; a link that does not pass `QuicklinkURL` is kept
-/// and says why, here and in its Command Center row.
-struct CommandCenterSettingsSection: View {
+/// Settings > Command Center: quicklinks, snippets, searchable folders and
+/// search history, one fold each. Edits save as you type; a link that does
+/// not pass `QuicklinkURL` is kept and says why, here and in its row.
+struct CommandCenterLibraryFolds: View {
     @ObservedObject var dockModel: DockModel
+    @ObservedObject var integrations: IntegrationSettings
     @ObservedObject var history: CommandCenterHistory
     @ObservedObject var snippets: SnippetStore
     @ObservedObject var files: FileIndexService
     @State private var folderProblem: String?
 
     var body: some View {
-        Section {
+        SettingsFold("Quicklinks", symbol: "link", summary: count(dockModel.commandCenterQuicklinks.count, "link", none: "Open a web page by a name you give it")) {
+            Text("Give a web or email link a name, then type the name to open it. Put `{query}` in a link to type what goes there: https://example.com/search?q={query}. `{clipboard}` puts in what you last copied.").helperStyle()
             ForEach(dockModel.commandCenterQuicklinks) { link in
                 QuicklinkRow(link: link, dockModel: dockModel)
             }
             Button("Add Quicklink") { dockModel.addQuicklink() }
                 .disabled(dockModel.commandCenterQuicklinks.count >= Quicklink.listLimit)
+        }
+        SettingsFold("Snippets", symbol: "text.quote", summary: count(snippets.snippets.count, "snippet", none: "Text you use often, ready to copy")) {
+            Text("Save text you use often. Type its name to copy it. Kept only on this Mac.").helperStyle()
+            ModuleRows(integrations: integrations, ids: [SnippetKeywordsModule.moduleID])
+            ForEach(snippets.snippets) { snippet in
+                SnippetRow(snippet: snippet, store: snippets)
+            }
+            Button("Add Snippet") { snippets.add() }
+                .disabled(snippets.isFull)
+            if !snippets.snippets.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Filled in for you")
+                    SettingsKeyHints(hints: SnippetTemplate.placeholders.map { ($0.token, $0.meaning) })
+                }
+            }
+        }
+        SettingsFold("Searchable folders", symbol: "folder.badge.questionmark", summary: count(files.roots.count, "folder", none: "Choose where to look for files")) {
+            Text("Only file names inside these folders are searched, never what is in the files.").helperStyle()
             if !files.roots.isEmpty, !files.isActive {
                 Label {
-                    Text("Files is off, so nothing is indexed or searchable. Turn it on in Search sources (it needs Command Center on too).").helperStyle()
+                    Text("Not searched yet. Turn on Files under What it can find, and Command Center above.").helperStyle()
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
@@ -30,10 +50,11 @@ struct CommandCenterSettingsSection: View {
                 FileRootRow(root: root, state: files.isActive ? (files.states[root.id] ?? .notScanned) : .off) { files.removeRoot(id: root.id) }
             }
             HStack {
-                Button("Add Searchable Folder…") { chooseFolder() }
+                Button("Add Folder…") { chooseFolder() }
                     .disabled(files.roots.count >= FileRootRules.limit)
-                Button("Refresh File Index") { files.refresh(force: true) }
+                Button("Look Again Now") { files.refresh(force: true) }
                     .disabled(files.roots.isEmpty || !files.isActive)
+                    .help("Reads the file names again")
             }
             if let folderProblem {
                 Label {
@@ -42,24 +63,20 @@ struct CommandCenterSettingsSection: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
             }
-            ForEach(snippets.snippets) { snippet in
-                SnippetRow(snippet: snippet, store: snippets)
-            }
-            Button("Add Snippet") { snippets.add() }
-                .disabled(snippets.isFull)
-            HStack {
-                Text("Search history")
-                Spacer()
-                Text(historySummary).foregroundStyle(.secondary)
+        }
+        SettingsFold("Learned order", symbol: "clock.arrow.circlepath", summary: "What you open most comes first") {
+            LabeledContent {
                 Button("Clear History") { history.clear() }
                     .disabled(history.isEmpty)
+            } label: {
+                Text(history.isEmpty ? "Nothing learned yet" : count(history.entries.count, "item", none: "") + " remembered")
+                Text("Remembers which results you open and how often, never what you type. Stays on this Mac.").helperStyle()
             }
-        } header: {
-            Text("Command Center").settingsAnchor("Command Center")
-        } footer: {
-            Text("Quicklinks open from Command Center by name. Allowed links start with \(QuicklinkURL.allowedSchemes.map { "\($0):" }.joined(separator: ", ")). Searchable folders feed file name search (turn on Files in Settings > Integrations): names only, nothing outside the folders you add, symbolic links not followed, and removing a folder drops its index at once. Snippets are text you type here; picking one in Command Center copies it as plain text and nothing more, and they are stored only on this Mac, outside dock.json. History ranks what you open often or recently first. It keeps only which result you opened, how often and when, never what you typed, and stays on this Mac.")
-                .footerStyle()
         }
+    }
+
+    private func count(_ number: Int, _ noun: String, none: String) -> String {
+        number == 0 ? none : number == 1 ? "1 \(noun)" : "\(number) \(noun)s"
     }
 
     private func chooseFolder() {
@@ -75,14 +92,6 @@ struct CommandCenterSettingsSection: View {
         case .failure(let problem): folderProblem = problem.message
         }
     }
-
-    private var historySummary: String {
-        switch history.entries.count {
-        case 0: return "Empty"
-        case 1: return "1 item"
-        default: return "\(history.entries.count) items"
-        }
-    }
 }
 
 private struct QuicklinkRow: View {
@@ -90,7 +99,7 @@ private struct QuicklinkRow: View {
     @ObservedObject var dockModel: DockModel
 
     private var problem: String? {
-        if case .failure(let problem) = QuicklinkURL.validate(link.url) { return problem.message }
+        if case .failure(let problem) = QuicklinkTemplate.validate(link.url) { return problem.message }
         return nil
     }
 
@@ -140,6 +149,10 @@ private struct SnippetRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 SettingsTextField("Snippet name", text: binding(\.name))
+                TextField("Snippet keyword", text: binding(\.keyword), prompt: Text("Keyword, like ;sig"))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 140)
+                    .help("With Snippet Keywords on, typing this in any app puts the text in its place")
                 Button {
                     store.remove(id: snippet.id)
                 } label: {
@@ -198,9 +211,9 @@ private struct FileRootRow: View {
     }
 }
 
-/// Settings > General > Clipboard History: pause, expiry, excluded apps and
-/// Clear History. The module itself is switched in Settings > Command Center.
-struct ClipboardSettingsSection: View {
+/// Settings > Command Center > Clipboard History: pause, expiry, excluded
+/// apps and Clear History. Rows for a fold, under the module's switch.
+struct ClipboardSettingsRows: View {
     @ObservedObject var service: ClipboardService
     @State private var confirmClear = false
     @State private var problem: String?
@@ -208,31 +221,32 @@ struct ClipboardSettingsSection: View {
     private static let expiryTitles: [Int: String] = [1: "1 hour", 24: "1 day", 24 * 7: "7 days", 24 * 30: "30 days"]
 
     var body: some View {
-        Section {
-            if !service.isActive {
-                Label {
-                    Text("Clipboard History is off, so nothing is being kept. Turn it on in Search sources (it needs Command Center on too).").helperStyle()
-                } icon: {
-                    Image(systemName: "info.circle").foregroundStyle(.secondary)
-                }
-            }
-            Toggle("Pause clipboard history", isOn: Binding(get: { service.prefs.paused }, set: { service.setPaused($0) }))
+        Group {
+            Toggle("Pause for now", isOn: Binding(get: { service.prefs.paused }, set: { service.setPaused($0) }))
                 .disabled(!service.isActive)
-            Picker("Keep copied text for", selection: Binding(get: { service.prefs.expiryHours }, set: { service.setExpiry(hours: $0) })) {
+            Toggle(isOn: Binding(get: { service.prefs.keepsMedia }, set: { service.setKeepsMedia($0) })) {
+                Text("Keep images and files too")
+                Text("Copied images are kept, encrypted. For copied files only their place on disk is kept.").helperStyle()
+            }
+            Picker("Keep what I copy for", selection: Binding(get: { service.prefs.expiryHours }, set: { service.setExpiry(hours: $0) })) {
                 ForEach(ClipboardPrefs.expiryChoices, id: \.self) { Text(Self.expiryTitles[$0] ?? "\($0) hours").tag($0) }
             }
             ForEach(service.prefs.excludedApps, id: \.self) { bundleID in
+                let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
                 HStack {
-                    Text(bundleID).lineLimit(1).truncationMode(.middle)
+                    if let app {
+                        Image(nsImage: IconCache.shared.icon(for: app)).resizable().frame(width: 20, height: 20)
+                    }
+                    Text("Skips \(app.map { FileManager.default.displayName(atPath: $0.path) } ?? bundleID)").lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Button { service.includeApp(bundleID) } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
-                        .help("Capture from this app again")
-                        .accessibilityLabel("Stop excluding \(bundleID)")
+                        .help("Keep text copied in this app again")
+                        .accessibilityLabel("Stop skipping \(bundleID)")
                 }
             }
             HStack {
-                Button("Exclude an App…") { chooseApp() }
+                Button("Skip an App…") { chooseApp() }
                 Spacer()
                 Text(service.isActive ? countText : "").foregroundStyle(.secondary)
                 // Also works while the module is off: the encrypted file can outlive it.
@@ -245,11 +259,7 @@ struct ClipboardSettingsSection: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
             }
-        } header: {
-            Text("Clipboard History").settingsAnchor("Clipboard History")
-        } footer: {
-            Text("Keeps the text you copy, encrypted on this Mac with a key in your keychain (your login keychain in an unsigned build), and finds it again when you type clip in Command Center. It skips what apps mark as secret, copies made while a password field has the keyboard, and password managers (\(ClipboardPolicy.builtInExcludedApps.count) built in), plus the apps you add here. It cannot recognize every secret, so pause it or exclude an app when that matters. Text only, never synced or sent anywhere, and it is dropped from memory when the module is off (the encrypted file stays until it expires or you clear it).")
-                .footerStyle()
+            Text("Encrypted on this Mac and never sent anywhere. Password managers and text apps mark as secret are skipped, but Portside can't recognize every secret: pause it or skip an app when that matters. Turning it off keeps what was saved until it expires or you clear it.").helperStyle()
         }
         .confirmationDialog("Clear all clipboard history?", isPresented: $confirmClear) {
             Button("Clear History", role: .destructive) { service.clear() }
@@ -272,11 +282,11 @@ struct ClipboardSettingsSection: View {
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowsMultipleSelection = false
-        panel.prompt = "Exclude"
+        panel.prompt = "Skip"
         guard panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier else {
-            problem = "That app has no bundle identifier."
+            problem = "That app can't be skipped: it does not identify itself to macOS."
             return
         }
-        problem = service.excludeApp(id) ? nil : "That app is already excluded, or the list is full."
+        problem = service.excludeApp(id) ? nil : "That app is already skipped, or the list is full."
     }
 }

@@ -56,6 +56,16 @@ final class CommandCenterStatus: ObservableObject {
     static let shared = CommandCenterStatus()
     @Published var isEnabled = false
     @Published var hotkeyFailure: String?
+    /// Result IDs whose own shortcut macOS refused.
+    @Published var refusedHotkeys: Set<String> = []
+    /// Every result that can have an alias or shortcut, for Settings.
+    var catalog: @MainActor () -> [CommandCenterItem] = { [] }
+    /// Bumped when `catalog` would return more than before.
+    @Published var catalogVersion = 0
+    /// The title Set Alias or Shortcut was picked on; Settings looks it up.
+    @Published var customizeQuery = ""
+    /// Copies a picked color and says so on screen.
+    var copyPicked: (@MainActor (String) -> Void)?
 }
 
 /// Owns one global shortcut and re-registers it when the chord changes.

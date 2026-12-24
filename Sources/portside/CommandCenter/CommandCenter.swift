@@ -21,6 +21,7 @@ final class CommandCenter: ObservableObject {
     private let searcher = CommandCenterSearcher()
     private let logger = Logger(subsystem: "com.james.portside", category: "CommandCenter")
     private var hotkey: CommandCenterHotkey!
+    private let registrar: CommandCenterHotkey.Registrar
     /// The `commandCenter` module runs. Off: no shortcut, and opening does nothing.
     private(set) var isEnabled = false
     private var panel: CommandCenterPanel?
@@ -44,6 +45,10 @@ final class CommandCenter: ObservableObject {
     /// so a result count change grows the panel downward.
     private var anchorTop: NSPoint?
 
+    /// What the panel is drawn on, read each time it opens. nil is system glass.
+    @Published private(set) var look: DockLook?
+    let hover = CommandCenterHover()
+
     weak var searchField: NSTextField?
     weak var actionField: NSTextField?
 
@@ -60,6 +65,7 @@ final class CommandCenter: ObservableObject {
         self.commands = commands
         self.moduleTitle = moduleTitle
         self.sources = sources
+        self.registrar = registrar
         hotkey = CommandCenterHotkey(registrar: registrar, report: report) { [weak self] in
             MainActor.assumeIsolated { self?.hotkeyPressed() }
         }
@@ -67,12 +73,18 @@ final class CommandCenter: ObservableObject {
 
     var hotkeyStatus: CommandCenterHotkey.Status { hotkey.status }
 
+    private lazy var itemHotkeys = CommandCenterItemHotkeys(registrar: registrar) { [weak self] id in
+        MainActor.assumeIsolated { self?.itemHotkeyPressed(id) }
+    }
+    private let toast = CommandCenterToast()
+
     /// Module start and stop. Turning off releases the shortcut and closes
     /// the panel, canceling a running command.
     func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
         CommandCenterStatus.shared.isEnabled = enabled
+        syncItemHotkeys()
         if !enabled {
             setHotkey(nil)
             if state.isVisible { send(.key(.commandEscape)) }
@@ -94,6 +106,76 @@ final class CommandCenter: ObservableObject {
         send(.open(snapshot()))
     }
 
+    /// The color the picker chose, as text on the pasteboard.
+    func copyPicked(_ hex: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(hex, forType: .string)
+        toast.show("Copied \(hex)")
+    }
+
+    /// Settings changed a favorite, alias, shortcut or hidden row.
+    func personalChanged() {
+        syncItemHotkeys()
+        guard state.isVisible else { return }
+        send(.catalog(snapshot()))
+    }
+
+    private func syncItemHotkeys() {
+        itemHotkeys.update(isEnabled ? sources.personal?.value.hotkeys ?? [:] : [:])
+        CommandCenterStatus.shared.refusedHotkeys = itemHotkeys.refused
+    }
+
+    /// A result's own shortcut runs it without the panel. One that needs
+    /// text, a yes or a search opens the panel on it instead.
+    private func itemHotkeyPressed(_ id: CommandCenterResultID) {
+        guard isEnabled, state.running == nil, let item = snapshot().first(where: { $0.id == id }) else { return }
+        if let prefix = item.queryReplacement { return open(typing: prefix) }
+        if item.argument?.isRequired == true { return open(typing: (item.alias ?? item.title) + " ") }
+        if item.unavailableReason != nil || item.invocation.confirmation != nil || item.invocation.staysOpen { return open(typing: item.title) }
+        if state.isVisible { send(.key(.commandEscape)) }
+        Task { @MainActor [weak self, commands] in
+            let result = await commands.execute(item.invocation.command, input: item.invocation.input)
+            guard let self else { return }
+            switch result {
+            case .success(let message):
+                self.sources.history?.record(id, at: self.sources.now())
+                if let message { self.toast.show(message) }
+            case .failed(let reason), .unavailable(let reason), .invalidInput(let reason): self.toast.show(reason)
+            case .canceled, .unknownCommand: break
+            }
+        }
+    }
+
+    private func open(typing text: String) {
+        open()
+        send(.query(text))
+    }
+
+    #if DEBUG
+    /// `PORTSIDE_COMMAND_CENTER="5 mi in km"` shows the panel with that query,
+    /// for screenshots. `|` before a key name presses it: "trash|return".
+    nonisolated private static let screenshotQuery = ProcessInfo.processInfo.environment["PORTSIDE_COMMAND_CENTER"]
+    nonisolated static var isScreenshot: Bool { screenshotQuery != nil }
+
+    func showScreenshot() {
+        guard let query = Self.screenshotQuery else { return }
+        let parts = query.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        open(typing: parts[0])
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            for key in parts.dropFirst() {
+                switch key {
+                case "return": self?.send(.key(.return))
+                case "down": self?.send(.key(.down))
+                case "actions": self?.send(.key(.commandK))
+                case "hover": if let self, self.state.results.count > 2 { self.hover.show(self.state.results[2].id.rawValue) }
+                default: break
+                }
+            }
+        }
+    }
+    #endif
+
     private func hotkeyPressed() {
         guard isEnabled else { return }
         send(.hotkey(snapshot(), panelIsKey: panel?.isKeyWindow ?? false))
@@ -108,6 +190,13 @@ final class CommandCenter: ObservableObject {
         if state.query != query { queryChanged() }
         if state.isVisible { syncFocus() }
         return outcome.handled
+    }
+
+    /// The selected clipboard image, unsealed off the main thread for the
+    /// pane beside the list.
+    func clipboardImage(_ id: UUID) async -> NSImage? {
+        guard let data = await sources.clipboard?.imageData(id) else { return nil }
+        return NSImage(data: data)
     }
 
     func authorizeFile(_ path: String) -> Result<URL, CommandFailure> {
@@ -130,6 +219,18 @@ final class CommandCenter: ObservableObject {
         CommandCenterCatalog.items(registry: commands, moduleTitle: moduleTitle, sources: sources, query: state.query)
     }
 
+    /// Every row that can be a favorite or have a name or shortcut, hidden
+    /// ones too, for Settings.
+    func customizable() -> [CommandCenterItem] {
+        // The app list may not have been read yet this session.
+        self.sources.applications?.refresh { CommandCenterStatus.shared.catalogVersion += 1 }
+        var sources = self.sources
+        sources.personal = Self.noChoices
+        return CommandCenterCatalog.items(registry: commands, moduleTitle: moduleTitle, sources: sources).filter { !$0.kind.isSession }
+    }
+
+    private static let noChoices = CommandCenterPersonalStore(url: nil)
+
     // MARK: Effects
 
     private func perform(_ effect: CommandCenterEffect) {
@@ -148,12 +249,16 @@ final class CommandCenter: ObservableObject {
         case .copy(let text):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+        case .toast(let message): toast.show(message)
         case .announce(let message): announce(message)
         }
     }
 
     private func present() {
         previousApp = NSWorkspace.shared.frontmostApplication
+        let look = sources.look()
+        if look != self.look { self.look = look }
+        hover.settle()
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // Build the SwiftUI tree now so the search field exists to take
@@ -164,7 +269,12 @@ final class CommandCenter: ObservableObject {
         panel.orderFrontRegardless()
         panel.makeKey()
         if let searchField { panel.makeFirstResponder(searchField) }
+        #if DEBUG
+        // Screenshots stay up while other apps come and go.
+        if !Self.isScreenshot { installMonitors() }
+        #else
         installMonitors()
+        #endif
         serverListingRequested = false
         sources.servers?.confirmStop = { [weak self] server in
             await self?.confirmStop(server) ?? false
@@ -206,10 +316,20 @@ final class CommandCenter: ObservableObject {
             guard let self, self.state.isVisible else { return }
             self.send(.catalog(self.snapshot()))
         }
+        openProviders()
         // The app list catches up in the background; the panel never waits.
         sources.applications?.refresh { [weak self] in
             guard let self, self.state.isVisible else { return }
             self.send(.catalog(self.snapshot()))
+        }
+    }
+
+    private func openProviders() {
+        for provider in sources.providers {
+            provider.opened { [weak self] in
+                guard let self, self.state.isVisible else { return }
+                self.send(.catalog(self.snapshot()))
+            }
         }
     }
 
@@ -222,6 +342,7 @@ final class CommandCenter: ObservableObject {
         serverTask?.cancel()
         serverTask = nil
         if runStaysOpen { runTask?.cancel() }
+        sources.providers.forEach { $0.closed() }
         sources.files?.onChange = nil
         sources.clipboard?.onChange = nil
         sources.servers?.onChange = nil
@@ -254,10 +375,15 @@ final class CommandCenter: ObservableObject {
     }
 
     private func run(_ id: CommandCenterResultID, action: Int? = nil) {
+        #if DEBUG
+        // A screenshot run never does anything to the Mac.
+        if Self.isScreenshot { return }
+        #endif
         runTask?.cancel()
         let item = state.item(id)
         let more = item?.moreActions ?? []
-        let chosen = action.map { more.indices.contains($0) ? more[$0].invocation : nil } ?? item?.invocation
+        let chosen = action == nil ? item?.resolvedInvocation(for: state.query)
+            : action.flatMap { more.indices.contains($0) ? more[$0].invocation : nil }
         guard let invocation = chosen else {
             send(.finished(id, .unknownCommand))
             return
@@ -336,6 +462,7 @@ final class CommandCenter: ObservableObject {
             !$0.items(query: state.query, copy: commands.descriptor(for: CommandCenterModule.copyTextCommand)).isEmpty
         } ?? false) || !(sources.files?.results(for: state.query).isEmpty ?? true)
             || !(sources.clipboard?.results(for: state.query).isEmpty ?? true)
+            || sources.providers.contains { $0.answers(state.query) }
         if hasQuickAnswers || hadQuickAnswers { send(.catalog(snapshot())) }
         hadQuickAnswers = hasQuickAnswers
         if let lookup = sources.portLookup {
@@ -461,6 +588,7 @@ final class CommandCenter: ObservableObject {
     }
 
     private func handleKeyDown(_ event: NSEvent, in panel: NSPanel) -> Bool {
+        hover.settle()
         let composing = (panel.firstResponder as? NSTextView)?.hasMarkedText() ?? false
         guard let key = CommandCenterKey(
             keyCode: event.keyCode,
@@ -468,6 +596,8 @@ final class CommandCenter: ObservableObject {
             characters: event.charactersIgnoringModifiers,
             isComposing: composing
         ) else { return false }
+        // A held Return must not answer the question its first press asked.
+        if key == .return, event.isARepeat, state.pendingConfirmation != nil { return true }
         return send(.key(key))
     }
 
@@ -555,7 +685,12 @@ final class CommandCenterPanel: NSPanel {
 
     var onResignKey: (() -> Void)?
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool {
+        #if DEBUG
+        if CommandCenter.isScreenshot { return false }
+        #endif
+        return true
+    }
     override var canBecomeMain: Bool { false }
 
     override func resignKey() {

@@ -170,7 +170,7 @@ for title, sub, sel, act in rows:
     if act:
         b.append(f'<text class="key" x="376" y="{y+19}" text-anchor="end">↩ {act}</text>')
     y += 32
-card('command-center', 'Command Center', 'Apps, commands, files, snippets, servers, math, emoji',
+card('command-center', 'Command Center', 'Apps, windows, clipboard, snippets, scripts, math, servers',
      'A search panel with the query port 5173 showing a local server, a stop action, an app and a calculator result.', '\n'.join('  '+x for x in b))
 
 # App Switcher
@@ -328,7 +328,7 @@ for n in side:
         b.append(f'<rect class="tint" x="30" y="{yy-11}" width="108" height="16" rx="5"/>')
     b.append(f'<text class="tm" x="40" y="{yy}">{n}</text>')
     yy += 17
-b.append('<text class="t" x="158" y="44">Dock</text><text class="tm" x="402" y="44" text-anchor="end">Simulation</text>')
+b.append('<text class="t" x="158" y="44">Dock</text><text class="tm" x="402" y="44" text-anchor="end">Preview</text>')
 b.append('<rect class="faint" x="158" y="54" width="244" height="94" rx="10"/>')
 b.append('<rect class="panel" x="214" y="118" width="132" height="22" rx="8"/>')
 for i in range(5):
@@ -340,7 +340,7 @@ for i, (n, on) in enumerate((('Auto-hide', True), ('Keep windows clear', True)))
     b.append(f'<text class="t" x="158" y="{y2+4}">{n}</text>')
     b.append(f'<rect class="{"accent" if on else "soft"}" x="372" y="{y2-7}" width="30" height="16" rx="8"/><circle class="light" cx="394" cy="{y2+1}" r="6"/>')
 card('settings', 'Settings', 'Live previews, search, permissions, restricted mode for work Macs',
-     'The Settings window with a searchable sidebar, a Dock simulation preview and switches.',
+     'The Settings window with a searchable sidebar, a Dock preview and switches.',
      '\n'.join('  ' + x for x in b))
 
 # Privacy: what stays on the Mac and the only hosts it talks to
@@ -353,11 +353,11 @@ for i, n in enumerate(local):
     x = 44 + (i % 2) * 214
     y = 66 + (i // 2) * 44
     b.append(f'<rect class="faint" x="{x}" y="{y}" width="202" height="34" rx="9"/><circle class="green" cx="{x+16}" cy="{y+17}" r="4"/><text class="t" x="{x+28}" y="{y+21}">{n}</text>')
-hosts = [('GitHub', 'update checks'), ('Open-Meteo', 'Weather widget'), ('Anthropic, GitHub', 'AI Usage, after you agree'), ('Spotify', 'cover art')]
+hosts = [('GitHub', 'update checks'), ('Open-Meteo', 'Weather widget'), ('Anthropic, GitHub', 'AI Usage, after you agree'), ('Spotify', 'cover art'), ('European Central Bank', 'Currency Rates')]
 for i, (h, why) in enumerate(hosts):
     y = 28 + i * 52
     b.append(f'<path class="dash" d="M480 129 C 540 129, 540 {y+20}, 596 {y+20}" stroke-width="1.5"/>')
     b.append(f'<rect class="panel" x="596" y="{y}" width="260" height="40" rx="10"/><text class="t" x="612" y="{y+17}">{h}</text><text class="tm" x="612" y="{y+32}">{why}</text>')
 card('privacy', 'No telemetry, no account', 'Only these hosts, only when you use the feature that needs them',
-     'Things that stay on the Mac on the left; dashed lines to the only four kinds of hosts Portside contacts on the right.',
+     'Things that stay on the Mac on the left; dashed lines to the only five kinds of hosts Portside contacts on the right.',
      '\n'.join('  ' + x for x in b), W=880, H=320)

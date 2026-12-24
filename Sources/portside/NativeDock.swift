@@ -26,6 +26,9 @@ enum NativeDock {
     static let touchedKeys = ["autohide", "autohide-delay"]
 
     /// Seconds before the native Dock reveals (about 11.5 days).
+    /// Do not add a huge `autohide-time-modifier` to this. The Dock then runs a
+    /// slide that never ends, and when told to restart it waits for that slide
+    /// forever: no Cmd+Tab, Mission Control or gestures until it is killed.
     static let hiddenDelay: Double = 1_000_000
 
     /// A prior delay at or above this means another app (or a crashed
@@ -265,8 +268,24 @@ enum NativeDock {
 
     private static func restartDock() throws { try system.restartDock() }
 
+    /// A Dock stuck while shutting down keeps running without Cmd+Tab or
+    /// gestures, so one that has not ended in time is killed. True if it was.
+    @discardableResult
+    static func ensureEnded(_ pid: pid_t, within limit: TimeInterval = 2) -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + limit
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            if kill(pid, 0) != 0 { return false }
+            usleep(20_000)
+        }
+        guard kill(pid, 0) == 0 else { return false }
+        logger.error("Dock \(pid) did not end when asked, killing it")
+        kill(pid, SIGKILL)
+        return true
+    }
+
     /// The Dock only rereads these keys at launch. launchd restarts it.
     fileprivate static func killDock() throws {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").map(\.processIdentifier)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
         process.arguments = ["Dock"]
@@ -280,6 +299,7 @@ enum NativeDock {
         }
         process.waitUntilExit()
         if process.terminationStatus == 0 {
+            for pid in running where pid > 0 { ensureEnded(pid) }
             logger.info("killall Dock: ok")
             return
         }
@@ -316,6 +336,9 @@ enum NativeDock {
         let process = Process()
         process.executableURL = executable
         process.arguments = ["--watch-native-dock", String(ProcessInfo.processInfo.processIdentifier)]
+        // A tool that cleans up processes by their environment (an agent app,
+        // when Portside was started from its terminal) must not end this too.
+        process.environment = cleanEnvironment(ProcessInfo.processInfo.environment)
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -328,24 +351,48 @@ enum NativeDock {
         }
     }
 
-    /// The child's side: waits for `pid` to exit, then restores if a backup is
-    /// still there. A clean quit already restored and removed it.
+    static func cleanEnvironment(_ environment: [String: String]) -> [String: String] {
+        let kept: Set<String> = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "CFFIXED_USER_HOME", "__CF_USER_TEXT_ENCODING"]
+        return environment.filter { kept.contains($0.key) }
+    }
+
+    /// Below this a crash may repeat at every launch: do not reopen.
+    static let reopenAfter: TimeInterval = 60
+
+    /// Reopen only after a crash. Force Quit (SIGKILL) means the user wants
+    /// Portside gone.
+    static func shouldReopen(_ exit: ProcessExit, uptime: TimeInterval) -> Bool {
+        exit.isCrash && uptime >= reopenAfter
+    }
+
+    /// The child's side: waits for `pid` to end, then restores if a backup is
+    /// still there, and reopens Portside if it crashed. A clean quit already
+    /// restored and removed the backup.
     static func runWatchdog(watching pid: pid_t) -> Never {
         // Same process group as a terminal launch: Ctrl+C must not end this first.
         for number in [SIGINT, SIGHUP, SIGTERM] { signal(number, SIG_IGN) }
-        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global())
-        let finish: () -> Never = {
-            if backupExists {
-                logger.notice("watchdog: Portside (pid \(pid)) exited without restoring")
-                recoverIfNeeded()
-            }
-            exit(0)
+        let started = ProcessInfo.processInfo.systemUptime
+        let end = ProcessExit.wait(for: pid)
+        guard backupExists else { exit(0) }
+        logger.notice("watchdog: Portside (pid \(pid)) ended without restoring (\(String(describing: end), privacy: .public))")
+        recoverIfNeeded()
+        if shouldReopen(end, uptime: ProcessInfo.processInfo.systemUptime - started) { reopen() }
+        exit(0)
+    }
+
+    private static func reopen() {
+        let bundle = Bundle.main.bundleURL
+        guard bundle.pathExtension == "app" else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = [bundle.path]
+        do {
+            try process.run()
+            process.waitUntilExit()
+            logger.notice("watchdog: reopened Portside after a crash")
+        } catch {
+            logger.error("watchdog: could not reopen Portside: \(error.localizedDescription, privacy: .public)")
         }
-        source.setEventHandler { finish() }
-        source.resume()
-        // It may have gone before the source was armed.
-        if kill(pid, 0) != 0 { finish() }
-        dispatchMain()
     }
 
     // MARK: - Hide

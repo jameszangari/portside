@@ -1,22 +1,28 @@
 import Foundation
 import os.log
 
-/// A user-made block of text Command Center copies (P2-CMD-05). Plain text
-/// only: it is put on the pasteboard as typed and never run, expanded,
-/// templated or opened.
+/// A user-made block of text Command Center copies or pastes (P2-CMD-05).
+/// Plain text only, never run or opened; `SnippetTemplate` fills `{date}` and
+/// the like when it is used.
 struct Snippet: Codable, Equatable, Identifiable, Sendable {
     static let nameLimit = 100
     static let textLimit = 10_000
     static let listLimit = 200
+    /// Shorter ones would turn ordinary typing into snippets.
+    static let keywordMinimum = 2
+    static let keywordLimit = 30
 
     var id: UUID
     var name: String
     var text: String
+    /// Typed in any app to insert the text, with Snippet Keywords on. "" for none.
+    var keyword: String
 
-    init(id: UUID = UUID(), name: String = "", text: String = "") {
+    init(id: UUID = UUID(), name: String = "", text: String = "", keyword: String = "") {
         self.id = id
         self.name = String(name.prefix(Self.nameLimit))
         self.text = String(text.prefix(Self.textLimit))
+        self.keyword = String(keyword.filter { !$0.isWhitespace }.prefix(Self.keywordLimit))
     }
 
     init(from decoder: Decoder) throws {
@@ -24,7 +30,8 @@ struct Snippet: Codable, Equatable, Identifiable, Sendable {
         self.init(
             id: try c.decode(UUID.self, forKey: .id),
             name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "",
-            text: (try? c.decodeIfPresent(String.self, forKey: .text)) ?? ""
+            text: (try? c.decodeIfPresent(String.self, forKey: .text)) ?? "",
+            keyword: (try? c.decodeIfPresent(String.self, forKey: .keyword)) ?? ""
         )
     }
 
@@ -86,7 +93,7 @@ final class SnippetStore: ObservableObject {
 
     func update(_ snippet: Snippet) {
         guard let index = snippets.firstIndex(where: { $0.id == snippet.id }) else { return }
-        let bounded = Snippet(id: snippet.id, name: snippet.name, text: snippet.text)
+        let bounded = Snippet(id: snippet.id, name: snippet.name, text: snippet.text, keyword: snippet.keyword)
         guard snippets[index] != bounded else { return }
         snippets[index] = bounded
         save()
@@ -128,7 +135,7 @@ final class SnippetStore: ObservableObject {
         return file.snippets.compactMap(\.value)
             .filter { seen.insert($0.id).inserted }
             .prefix(Snippet.listLimit)
-            .map { Snippet(id: $0.id, name: $0.name, text: $0.text) }
+            .map { Snippet(id: $0.id, name: $0.name, text: $0.text, keyword: $0.keyword) }
     }
 
     private func save() {

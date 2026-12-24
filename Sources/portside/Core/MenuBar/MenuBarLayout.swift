@@ -264,6 +264,13 @@ final class MenuBarLayoutService: ObservableObject {
         }.map(\.slot.item.displayTitle)
     }
 
+    /// Nil unless Portside's own icon is set to hide.
+    var portsideHiddenNote: String? {
+        guard hidesByMembership, let section = store.assignments[MenuBarSystemExtra.portsideItem(bundle: currentBundle).id],
+              section != .visible else { return nil }
+        return MenuBarSystemExtra.portsideHiddenNote
+    }
+
     func menuBarOnlyNote(for row: Row) -> String? {
         if hidesByMembership, MenuBarSystemExtra.isTimeMachine(row.slot.item) { return MenuBarSystemExtra.neverHidden }
         guard hidesByMembership, row.section != .visible, arrangement.opensOnlyFromMenuBar(Self.bundle(of: row.id)) else { return nil }
@@ -512,7 +519,7 @@ final class MenuBarLayoutService: ObservableObject {
         shelf.membershipDidChange()
         rebuild()
         status = "Moved \(row.slot.item.displayTitle) to \(section.title)."
-        guard !bundle.hasPrefix("apple.") else { return .success(()) }
+        guard !bundle.hasPrefix("apple."), bundle != currentBundle.lowercased() else { return .success(()) }
         if writeOrderToTable() != nil { return .success(()) }
         guard let beforeID, !Self.bundle(of: beforeID).hasPrefix("apple."), !isBusy, !reorder.isBusy else { return .success(()) }
         isBusy = true
@@ -898,7 +905,7 @@ final class MenuBarLayoutService: ObservableObject {
                 shelf.hide()
             }
         }
-        guard let pid = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier?.lowercased() == bundle })?.processIdentifier,
+        guard let pid = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier?.lowercased() == bundle })?.livePID,
               let bars = shelf.barFrames() else { return }
         let items = await Task.detached(priority: .utility) { MenuBarDrawnOwners.ownedItems() }.value
         let frames = items?.filter { $0.pid == pid }.map(\.frame) ?? []
@@ -1074,6 +1081,13 @@ final class MenuBarLayoutService: ObservableObject {
                 let slot = MenuBarSlot(item: item, minX: 0, maxX: 0, midY: 0, reachable: true)
                 rows.append(Row(slot: slot, support: .movable, structural: nil, saved: saved[slot.id], current: saved[slot.id], byMembership: true))
             }
+            // Portside's own icon hides like any other app's (Bartender's
+            // "Hide Bartender Menu Bar Item"). The item source skips Portside's own process.
+            let own = MenuBarSlot(item: MenuBarSystemExtra.portsideItem(bundle: currentBundle), minX: 0, maxX: 0, midY: 0, reachable: true)
+            rows.append(Row(slot: own, support: .movable, structural: nil, saved: saved[own.id], current: saved[own.id], byMembership: true))
+            // Listed so you can see why it stays: no known assertion code.
+            let playing = MenuBarSlot(item: MenuBarSystemExtra.nowPlayingItem, minX: 0, maxX: 0, midY: 0, reachable: true)
+            rows.append(Row(slot: playing, support: .unsupported(MenuBarSystemExtra.nowPlayingNote), structural: MenuBarSystemExtra.nowPlayingNote, saved: nil, current: .visible, byMembership: true))
         }
         let present = Set(rows.map(\.id))
         missing = saved.keys.filter { !present.contains($0) }.sorted()
@@ -1104,6 +1118,20 @@ enum MenuBarSystemExtra {
     static func isTimeMachine(_ item: MenuBarItem) -> Bool {
         item.ownerBundleID?.lowercased() == "com.apple.systemuiserver" && (item.title.isEmpty || item.title == timeMachineTitle)
     }
+
+    static let nowPlayingTitle = "Now Playing"
+    static let nowPlayingNote = "Portside can't hide Now Playing yet. Right-click it in the menu bar and choose Don't Show in Menu Bar, or change it in System Settings."
+    /// Stands in for Control Center's Now Playing item, which the fixed list
+    /// of Apple items has no assertion code for.
+    static let nowPlayingItem = MenuBarItem(pid: 0, ownerBundleID: "com.apple.controlcenter", ownerName: nowPlayingTitle, ordinal: 0, identifier: "NowPlaying", title: nowPlayingTitle, canPress: false)
+
+    /// Portside's own icon, as a row of the layout editor.
+    static func portsideItem(bundle: String) -> MenuBarItem {
+        MenuBarItem(pid: getpid(), ownerBundleID: bundle.lowercased(), ownerName: "Portside", ordinal: 0, identifier: nil, title: "Portside", canPress: false)
+    }
+
+    /// Shown while Portside's icon is in a hidden section.
+    static let portsideHiddenNote = "Portside's icon hides with the others. Bring them back with your menu bar hotkey, by hovering or clicking the menu bar if those are on, or from Portside's settings."
 
     static func named(_ slot: MenuBarSlot) -> MenuBarSlot {
         let item = slot.item

@@ -161,7 +161,7 @@ enum AgentFocus {
     /// Accessibility access or a matching window.
     private static func raiseWindow(of app: NSRunningApplication, matching project: String?) -> Bool {
         guard let project, AXIsProcessTrusted() else { return false }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
+        let element = AXUIElementCreateApplication(app.livePID)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
               let windows = value as? [AXUIElement] else { return false }

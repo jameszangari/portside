@@ -51,14 +51,27 @@ struct ModuleRowsSection: View {
     var body: some View {
         if !rows.isEmpty {
             Section {
-                ForEach(rows) { row in
-                    ModuleSettingsRow(row: row) { integrations.setEnabled($0, for: row.id) }
-                }
+                ModuleRows(integrations: integrations, ids: ids)
             } header: {
                 if let title { Text(title) }
             } footer: {
                 if let footer { Text(footer).footerStyle() }
             }
+        }
+    }
+}
+
+/// The same switches as plain rows, to share a section or a fold with other
+/// controls.
+struct ModuleRows: View {
+    @ObservedObject var integrations: IntegrationSettings
+    let ids: [ModuleID]
+    /// Shown before each title, by module.
+    var symbols: [ModuleID: String] = [:]
+
+    var body: some View {
+        ForEach(ids.compactMap { id in integrations.modules.first { $0.id == id } }) { row in
+            ModuleSettingsRow(row: row, symbol: symbols[row.id]) { integrations.setEnabled($0, for: row.id) }
         }
     }
 }
@@ -71,6 +84,8 @@ struct OtherModulesSection: View {
         CommandCenterModule.moduleID, FilesModule.moduleID, ClipboardModule.moduleID,
         ShortcutsModule.moduleID, MenuBarModule.moduleID, LocalServersModule.moduleID,
         IntelligenceModule.moduleID, SwitcherModule.moduleID,
+        WindowManagerModule.moduleID, OpenWindowsModule.moduleID, MenuCommandsModule.moduleID,
+        ScheduleModule.moduleID, ScriptCommandsModule.moduleID, CurrencyRatesModule.moduleID, SnippetKeywordsModule.moduleID,
         MenuBarShelfModule.moduleID, MenuBarLayoutModule.moduleID, MenuBarReorderModule.moduleID,
     ]
 
@@ -78,12 +93,12 @@ struct OtherModulesSection: View {
         ModuleRowsSection(
             integrations: integrations,
             ids: integrations.modules.filter { !$0.isRequired && !Self.claimed.contains($0.id) }.map(\.id),
-            title: "Other modules"
+            title: "Other features"
         )
     }
 }
 
-/// General > Work Mac: the restricted-mode switch, as rows for a fold.
+/// General > Restricted mode: the restricted-mode switch, as rows for a fold.
 struct WorkMacRows: View {
     @ObservedObject var integrations: IntegrationSettings
 
@@ -92,8 +107,8 @@ struct WorkMacRows: View {
             get: { integrations.restricted },
             set: { integrations.setRestricted($0) }
         )) {
-            Text("Restricted mode for work Macs")
-            Text("Turns off, and keeps off, modules that run scripts, capture the screen, install hooks, index files or intercept keys. The dock and Settings keep working. Portside never changes macOS security or managed settings.")
+            Text("Turn off features a work Mac may not allow")
+            Text("Keeps off anything that runs scripts, captures the screen, adds to other apps' settings, indexes files or reads keys. The dock keeps working. Portside never changes macOS security or managed settings.")
                 .helperStyle()
         }
     }
@@ -119,7 +134,7 @@ struct PermissionsRows: View {
             VStack(alignment: .leading, spacing: 3) {
                 Button("Reset All Permissions…") { AccessibilityTrust.shared.confirmResetAll() }
                     .settingsAnchor("Reset All Permissions")
-                Text("Clears every macOS permission Portside has, so it can ask again. Use it when a switch in System Settings looks on but Portside still says Not allowed. Full Disk Access is not touched.")
+                Text("For when System Settings says a permission is on but Portside still says Not allowed. Clears them all so Portside can ask again. Full Disk Access is not touched.")
                     .helperStyle()
             }
         }
@@ -139,13 +154,13 @@ struct PermissionsRows: View {
 }
 
 /// Local Intelligence: the provider and its live availability. The switch
-/// is the module row above; this section only reports and rechecks.
-struct IntelligenceSettingsSection: View {
+/// is the module row above; these rows only report and recheck.
+struct IntelligenceSettingsRows: View {
     @ObservedObject var router: ModelRouter
 
     var body: some View {
-        Section {
-            LabeledContent("Provider", value: router.provider.displayName)
+        Group {
+            LabeledContent("Model", value: router.provider.displayName)
             VStack(alignment: .leading, spacing: 3) {
                 LabeledContent("Status") {
                     Label(router.state.label, systemImage: router.state.symbol)
@@ -159,11 +174,6 @@ struct IntelligenceSettingsSection: View {
             }
             .disabled(!canCheck)
             .accessibilityHint("Asks the local provider whether it can run. Nothing is downloaded or sent.")
-        } header: {
-            Text("Local Intelligence").settingsAnchor("Local Intelligence")
-        } footer: {
-            Text("Runs only on this Mac. Portside sends no requests to hosted AI services, never falls back to the cloud, never downloads a model or starts a runtime, and runs nothing in the background. Nothing uses it yet; search and commands work the same with it off.")
-                .footerStyle()
         }
     }
 
@@ -325,6 +335,13 @@ private struct LayoutStrip: View {
                         .help("Turn these off in System Settings")
                 }
             }
+            if section == .hidden, let note = service.portsideHiddenNote {
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle").foregroundStyle(.secondary)
+                    Text(note).helperStyle()
+                    Spacer()
+                }
+            }
         } header: {
             HStack(spacing: 8) {
                 Label(section.title, systemImage: section.symbolName)
@@ -468,10 +485,13 @@ private struct TrailingFlow: Layout {
     }
 }
 
-/// One module: switch (or "Always on"), status, what it needs and what
-/// still works while it is off.
+/// One module: its switch (or "Always on") and what it does. The switch says
+/// on or off, so a status line shows only when something is in the way.
 struct ModuleSettingsRow: View {
     let row: IntegrationSettings.ModuleRow
+    var symbol: String?
+    /// Plainer words than the module's own name, where the pane has them.
+    var title: String?
     let setEnabled: (Bool) -> Void
 
     var body: some View {
@@ -480,51 +500,61 @@ struct ModuleSettingsRow: View {
                 LabeledContent {
                     Text("Always on")
                 } label: {
-                    Text(row.title)
+                    Text(title ?? row.title)
                     if !row.summary.isEmpty { Text(row.summary).helperStyle() }
                 }
                 .accessibilityElement(children: .combine)
             } else {
                 Toggle(isOn: Binding(get: { row.isEnabled }, set: setEnabled)) {
-                    Text(row.title)
-                    if !row.summary.isEmpty { Text(row.summary).helperStyle() }
+                    if let symbol {
+                        HStack(spacing: 10) {
+                            Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 24)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(title ?? row.title)
+                                Text(row.summary).helperStyle()
+                            }
+                        }
+                    } else {
+                        Text(title ?? row.title)
+                        if !row.summary.isEmpty { Text(row.summary).helperStyle() }
+                    }
                 }
                 .disabled(!row.canToggle)
                 .accessibilityValue(status)
                 .accessibilityHint(row.isRestricted ? "Held off by restricted mode." : "")
             }
-            if !row.isRequired {
+            if !row.isRequired, needsAttention {
                 statusLine
             }
         }
     }
 
-    private var statusLine: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label(status, systemImage: symbol)
-                .font(.system(size: 12))
-                .foregroundStyle(row.state == .running ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-            if !row.permissions.isEmpty {
-                Text("Needs: \(row.permissions.map(\.description).joined(separator: ", "))").helperStyle()
-            }
-            if row.state != .running, !row.fallback.isEmpty {
-                Text(row.fallback).helperStyle()
-            }
+    /// Turned on but not working, or held off.
+    private var needsAttention: Bool {
+        if row.isRestricted { return true }
+        switch row.state {
+        case .running, .disabled: return false
+        case .waiting, .failed: return true
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private var statusLine: some View {
+        Label(status, systemImage: statusSymbol)
+            .font(.system(size: 12))
+            .foregroundStyle(row.isRestricted ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
     }
 
     private var status: String {
-        if row.isRestricted { return "Off: restricted mode" }
+        if row.isRestricted { return "Kept off by Restricted mode (General)" }
         switch row.state {
         case .running: return "On"
         case .disabled: return "Off"
-        case .waiting(let reason): return "Waiting: \(reason)"
-        case .failed(let reason): return "Failed: \(reason)"
+        case .waiting(let reason): return "Not running yet: \(reason)"
+        case .failed(let reason): return "Could not start: \(reason)"
         }
     }
 
-    private var symbol: String {
+    private var statusSymbol: String {
         if row.isRestricted { return "lock" }
         switch row.state {
         case .running: return "checkmark.circle"
@@ -575,13 +605,9 @@ private struct PermissionSettingsRow: View {
                     Label(row.state.label, systemImage: row.state == .granted ? "checkmark.circle" : "exclamationmark.circle")
                         .foregroundStyle(row.state == .granted ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 }
-                Text(row.state.detail).helperStyle()
                 Text(row.scope.purpose).helperStyle()
                 if row.state != .granted {
                     Text(row.scope.fallback).helperStyle()
-                }
-                if !row.usedBy.isEmpty {
-                    Text("Used by: \(row.usedBy.joined(separator: ", "))").helperStyle()
                 }
             }
             .accessibilityElement(children: .combine)

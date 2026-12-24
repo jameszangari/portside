@@ -324,6 +324,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsHotKey: HotKey?
     private var settingsHotKeyObserver: AnyCancellable?
     private var commandCenter: CommandCenter?
+    /// Command Center's window rows, given the window registry once the dock runs.
+    @MainActor private lazy var openWindows = OpenWindowsProvider()
     private let permissions = PermissionGate()
     private lazy var commands = CommandRegistry(permissions: permissions)
     private lazy var modules = ModuleRegistry(commands: commands, permissions: permissions)
@@ -367,6 +369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UpdateMonitor.shared.start(model: dockModel)
         if dockModel.openSettingsOnLaunch { runOpenSettingsCommand() }
         #if DEBUG
+        MainActor.assumeIsolated { commandCenter?.showScreenshot() }
+        #endif
+        #if DEBUG
         // `PORTSIDE_OPEN_SETTINGS_AFTER=5`: opens Settings that many seconds
         // after launch, to profile opening it while another app is in front.
         if let delay = ProcessInfo.processInfo.environment["PORTSIDE_OPEN_SETTINGS_AFTER"].flatMap(Double.init) {
@@ -403,6 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             permissions.register(AccessibilityPermissionAdapter())
             permissions.register(ScreenRecordingPermissionAdapter())
+            permissions.register(CalendarPermissionAdapter())
             let core = PortsideCoreModule(
                 isStarting: { [weak self] in self?.dockEngine == nil },
                 openSettings: { [weak self] in self?.openSettings() },
@@ -411,6 +417,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 showAbout: { [weak self] in self?.showAbout() },
                 quit: { NSApp.terminate(nil) }
             )
+            let rates = CurrencyRates(url: CurrencyRates.defaultURL)
+            var answers = QuickAnswers()
+            answers.rate = { rates.rate($0, $1) }
+            let menuCommands = MenuCommandsProvider(), schedule = ScheduleProvider(), scripts = ScriptCommandsService.shared
+            let personal = CommandCenterPersonalStore.shared
             let sources = CommandCenterSources(
                 quicklinks: { [dockModel] in dockModel.commandCenterQuicklinks },
                 applications: CommandCenterAppIndex(),
@@ -420,22 +431,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 history: .shared,
                 servers: localServers,
                 portLookup: PortLookup(router: intelligence),
-                quickAnswers: QuickAnswers(),
+                quickAnswers: answers,
                 snippets: { SnippetStore.shared.snippets },
                 shortcuts: shortcutsService,
                 menuBar: menuBarService,
                 files: FileIndexService.shared,
                 clipboard: ClipboardService.shared,
+                providers: [openWindows, menuCommands, schedule, scripts, rates],
+                personal: personal,
+                frontmostApp: {
+                    let app = NSWorkspace.shared.frontmostApplication
+                    return app == .current ? nil : app?.localizedName
+                },
+                look: { [dockModel] in personal.value.style.look(dock: dockModel.look, menuBar: dockModel.menuBarTriggers.look) },
                 openWithApps: { [openWith = OpenWithApps()] path in openWith.apps(for: URL(fileURLWithPath: path)) }
             )
             let center = CommandCenter(commands: commands, moduleTitle: { [modules] namespace in
                 modules.modules.first { $0.id.rawValue == namespace }?.title
             }, sources: sources)
             commandCenter = center
+            personal.onChange = { [weak center] in center?.personalChanged() }
+            CommandCenterStatus.shared.catalog = { [weak center] in center?.customizable() ?? [] }
+            CommandCenterStatus.shared.copyPicked = { [weak center] in center?.copyPicked($0) }
+            var actions = CommandCenterActions.live(quicklinks: { [dockModel] in dockModel.commandCenterQuicklinks }, snippets: { SnippetStore.shared.snippets })
+            actions.customize = { [weak self] title in
+                CommandCenterStatus.shared.customizeQuery = title
+                self?.openSettings(tab: .commandCenter)
+                self?.settings?.open(SettingsSearchEntry(.commandCenter, "Favorites, aliases and shortcuts", "Favorites, aliases and shortcuts", ""))
+            }
             let commandCenterModule = CommandCenterModule(
                 center: center,
                 chords: dockModel.$commandCenterHotkey.eraseToAnyPublisher(),
-                actions: .live(quicklinks: { [dockModel] in dockModel.commandCenterQuicklinks }, snippets: { SnippetStore.shared.snippets })
+                actions: actions
             )
             do {
                 try modules.register(core)
@@ -486,10 +513,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try modules.register(MenuBarLayoutModule(service: layout))
                 try modules.register(ClipboardModule(service: ClipboardService.shared))
                 try modules.register(FilesModule(index: FileIndexService.shared, actions: .live))
+                try modules.register(WindowManagerModule(manager: WindowManager(areas: { [weak self] in self?.windowAreas() ?? [] })))
+                try modules.register(OpenWindowsModule(provider: openWindows))
+                try modules.register(MenuCommandsModule(provider: menuCommands))
+                try modules.register(ScheduleModule(provider: schedule))
+                try modules.register(ScriptCommandsModule(service: scripts))
+                try modules.register(CurrencyRatesModule(rates: rates))
+                try modules.register(SnippetKeywordsModule(expander: SnippetKeywordExpander(snippets: { SnippetStore.shared.snippets })))
                 modules.enableSaved(dockModel.modules, restricted: dockModel.restrictedMode)
             } catch {
                 NSLog("portside: command registration failed: \(error)")
             }
+        }
+    }
+
+    /// Every display's room for windows (clear of the menu bar and Portside's
+    /// dock), left to right, in Accessibility coordinates.
+    @MainActor private func windowAreas() -> [CGRect] {
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        return NSScreen.screens.sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }.map { screen in
+            WindowManager.accessibilityRect(dockEngine?.reservation.usableFrame(of: screen) ?? screen.visibleFrame, primaryTop: top)
         }
     }
 
@@ -565,6 +608,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// window registry. Enabled the same way `enableSaved` enables the rest.
     private func registerSwitcher(registry: WindowRegistry) {
         MainActor.assumeIsolated {
+            openWindows.registry = registry
             var actions = SwitcherActions.live
             actions.openSelf = { [weak self] in self?.runOpenSettingsCommand() }
             let module = SwitcherModule(

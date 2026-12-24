@@ -22,7 +22,7 @@ enum AgentNotchProbe {
             custom.filter = .attention; custom.expandedWidth = 550; custom.fontSize = 15; custom.maxSessions = 9
             custom.showProject = false; custom.showHost = false; custom.showUpdated = false; custom.providerColors = false
             custom.claude = false; custom.codex = false; custom.copilot = false
-            custom.opencode = false; custom.cursor = false; custom.chatgpt = false
+            custom.opencode = false; custom.cursor = false; custom.chatgpt = false; custom.bionic = false
             custom.showBorder = true; custom.collapseAfterFocus = false
             custom.accent.hue = 0.25
             let restored = try decoder.decode(AgentNotchSettings.self, from: JSONEncoder().encode(custom))
@@ -74,7 +74,7 @@ enum AgentNotchProbe {
             try JSONSerialization.data(withJSONObject: json).write(to: directory.appendingPathComponent("notch-preview-\(index).json"))
         }
         let agents = AgentStatusWidget()
-        agents.refresh()
+        agents.refreshNow()
         return agents
     }
 

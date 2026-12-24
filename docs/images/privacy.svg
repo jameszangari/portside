@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 320" width="880" height="320" role="img" aria-labelledby="t d">
   <title id="t">No telemetry, no account</title>
-  <desc id="d">Things that stay on the Mac on the left; dashed lines to the only four kinds of hosts Portside contacts on the right.</desc>
+  <desc id="d">Things that stay on the Mac on the left; dashed lines to the only five kinds of hosts Portside contacts on the right.</desc>
   <style>
     .card { fill: #EAF0F6; stroke: #10283F; stroke-opacity: .14; }
     .bar { fill: #FFFFFF; fill-opacity: .9; }
@@ -55,6 +55,8 @@
   <rect class="panel" x="596" y="132" width="260" height="40" rx="10"/><text class="t" x="612" y="149">Anthropic, GitHub</text><text class="tm" x="612" y="164">AI Usage, after you agree</text>
   <path class="dash" d="M480 129 C 540 129, 540 204, 596 204" stroke-width="1.5"/>
   <rect class="panel" x="596" y="184" width="260" height="40" rx="10"/><text class="t" x="612" y="201">Spotify</text><text class="tm" x="612" y="216">cover art</text>
+  <path class="dash" d="M480 129 C 540 129, 540 256, 596 256" stroke-width="1.5"/>
+  <rect class="panel" x="596" y="236" width="260" height="40" rx="10"/><text class="t" x="612" y="253">European Central Bank</text><text class="tm" x="612" y="268">Currency Rates</text>
   <text class="label" x="24" y="282">No telemetry, no account</text>
   <text class="hint" x="24" y="302">Only these hosts, only when you use the feature that needs them</text>
 </svg>

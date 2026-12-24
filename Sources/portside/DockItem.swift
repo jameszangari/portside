@@ -118,7 +118,7 @@ final class IconCache: ObservableObject {
     /// high resolution representation, and keeps only that bitmap.
     private func render(_ url: URL) -> NSImage {
         let started = CACurrentMediaTime()
-        let source = (style == .original ? Self.originalIcon(url) : nil) ?? NSWorkspace.shared.icon(forFile: url.path)
+        let source = Self.source(for: url, style: style)
         let points = DockModel.iconSizeRange.upperBound
         let pixels = Int((points * scale).rounded())
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -137,6 +137,11 @@ final class IconCache: ObservableObject {
         let ms = (CACurrentMediaTime() - started) * 1000
         itemLogger.debug("icon rendered \(url.lastPathComponent, privacy: .public) \(pixels)px in \(ms, format: .fixed(precision: 2))ms")
         return NSImage(cgImage: bitmap, size: NSSize(width: points, height: points))
+    }
+
+    /// The icon as `style` draws it, not cached (Settings compares both styles).
+    static func source(for url: URL, style: IconStyle) -> NSImage {
+        (style == .original ? originalIcon(url) : nil) ?? NSWorkspace.shared.icon(forFile: url.path)
     }
 
     /// The app's own icon file, which the system style does not touch.

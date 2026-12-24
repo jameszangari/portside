@@ -194,7 +194,7 @@ final class ShortcutsModule: PortsideModule {
 
     let id = ShortcutsModule.moduleID
     let title = "Shortcuts"
-    let summary = "Lists your Apple Shortcuts in Command Center and runs one when you pick it (Return). Portside runs only the shortcut you choose, by its identifier, with no input, and never from a search. A run waits at most 60 seconds, and Esc stops waiting. Uses the shortcuts tool that comes with macOS."
+    let summary = "Run your Apple Shortcuts by name."
     let fallback = "Command Center and the dock work the same without it; Shortcuts still runs from its own app."
     let dependencies: [ModuleDependency] = [.module(CommandCenterModule.moduleID)]
 

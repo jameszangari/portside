@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 290" width="440" height="290" role="img" aria-labelledby="t d">
   <title id="t">Settings</title>
-  <desc id="d">The Settings window with a searchable sidebar, a Dock simulation preview and switches.</desc>
+  <desc id="d">The Settings window with a searchable sidebar, a Dock preview and switches.</desc>
   <style>
     .card { fill: #EAF0F6; stroke: #10283F; stroke-opacity: .14; }
     .bar { fill: #FFFFFF; fill-opacity: .9; }
@@ -50,7 +50,7 @@
   <text class="tm" x="40" y="144">Menu Bar</text>
   <text class="tm" x="40" y="161">Top Notch</text>
   <text class="tm" x="40" y="184">General</text>
-  <text class="t" x="158" y="44">Dock</text><text class="tm" x="402" y="44" text-anchor="end">Simulation</text>
+  <text class="t" x="158" y="44">Dock</text><text class="tm" x="402" y="44" text-anchor="end">Preview</text>
   <rect class="faint" x="158" y="54" width="244" height="94" rx="10"/>
   <rect class="panel" x="214" y="118" width="132" height="22" rx="8"/>
   <rect class="ink" x="222" y="122" width="14" height="14" rx="3"/>

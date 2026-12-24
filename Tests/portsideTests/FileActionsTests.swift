@@ -70,7 +70,8 @@ final class FileActionsTests: XCTestCase {
     func testKeyMappingForQuickLookAndReveal() {
         XCTAssertEqual(CommandCenterKey(keyCode: UInt16(kVK_ANSI_Y), modifiers: .command, characters: "y", isComposing: false), .commandY)
         XCTAssertEqual(CommandCenterKey(keyCode: UInt16(kVK_ANSI_F), modifiers: [.command, .shift], characters: "F", isComposing: false), .commandShiftF)
-        XCTAssertNil(CommandCenterKey(keyCode: UInt16(kVK_ANSI_F), modifiers: .command, characters: "f", isComposing: false))
+        XCTAssertEqual(CommandCenterKey(keyCode: UInt16(kVK_ANSI_F), modifiers: .command, characters: "f", isComposing: false), .shortcut("⌘F"))
+        XCTAssertNil(CommandCenterKey(keyCode: UInt16(kVK_ANSI_F), modifiers: [], characters: "f", isComposing: false))
         XCTAssertNil(CommandCenterKey(keyCode: UInt16(kVK_ANSI_Y), modifiers: .command, characters: "y", isComposing: true), "IME composing")
     }
 

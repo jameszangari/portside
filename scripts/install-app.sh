@@ -26,5 +26,20 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x portside >/dev/null || break; sleep 0
 rm -rf "$target"
 ditto "$staged" "$target"
 rm -rf "$(dirname "$staged")"
+stamp() { /usr/libexec/PlistBuddy -c "Print :$1" "$target/Contents/Info.plist" 2>/dev/null || echo "?"; }
 echo "Installed $target $(shasum -a 256 "$target/Contents/MacOS/portside" | cut -c1-16)"
-if $launch; then open "$target"; fi
+echo "Build: $(stamp CFBundleShortVersionString) dev, $(stamp PortsideBuildBranch) $(stamp PortsideBuildCommit) (dirty: $(stamp PortsideBuildDirty)), built $(stamp PortsideBuildDate)"
+if $launch; then
+    # A plain `open` hands the app this shell's environment. Run by a coding
+    # agent, that marks Portside as the agent's own process, and the agent's
+    # app kills it when the turn ends.
+    env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/zsh}" \
+        PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/open "$target"
+    for _ in $(seq 1 20); do pgrep -x portside >/dev/null && break; sleep 0.5; done
+    if pgrep -x portside >/dev/null; then
+        echo "Running: pid $(pgrep -x portside | head -1)"
+    else
+        echo "install-app: Portside did not start" >&2
+        exit 1
+    fi
+fi

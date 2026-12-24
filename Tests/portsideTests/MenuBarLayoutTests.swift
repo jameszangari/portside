@@ -364,7 +364,25 @@ final class MenuBarLayoutTests: XCTestCase {
         XCTAssertFalse(layout.rows.contains { $0.id.hasPrefix("apple.") })
         shelf.hidesByMembership = true
         await layout.refresh()
-        XCTAssertEqual(layout.rows.filter { $0.id.hasPrefix("apple.") }.count, 6)
+        XCTAssertEqual(layout.rows.filter { $0.id.hasPrefix("apple.") }.count, 9)
+    }
+
+    func testPortsideAndNowPlayingAreListedWhenHidingByMembership() async {
+        let world = World(["|1", "A"])
+        let (layout, _, shelf) = make(world)
+        shelf.hidesByMembership = true
+        await layout.beginEditing()
+        let own = layout.rows.first { $0.slot.item.title == "Portside" }
+        XCTAssertNotNil(own)
+        XCTAssertTrue(own?.canDrag ?? false, "your own icon can be hidden")
+        let playing = layout.rows.first { $0.slot.item.displayTitle == "Now Playing" }
+        XCTAssertNotNil(playing)
+        XCTAssertFalse(playing?.canDrag ?? true, "no known assertion code")
+        XCTAssertTrue(layout.cannotHideNames.contains("Now Playing"))
+        XCTAssertNil(layout.portsideHiddenNote)
+        _ = await layout.drop(own!.id, into: .hidden)
+        XCTAssertEqual(MenuBarLayoutStore(defaults: defaults).assignments[own!.id], .hidden)
+        XCTAssertNotNil(layout.portsideHiddenNote)
     }
 
     func testMembershipDropIntoAlwaysHiddenSavesTheSwitch() async {
