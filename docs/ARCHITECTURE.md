@@ -186,6 +186,8 @@ Sources/portside/
   LaunchBounce.swift        Native-style launch bounce animation
   RunningApps.swift         Running app tracking via NSWorkspace notifications
   LivePID.swift             An app's real process ID when macOS lists it as -1 (self-updated apps such as Discord)
+  ProcessExit.swift         Waits for another process to end and says how (exit code or signal), for the Dock watchdog
+  ThinkingLoaderLayers.swift  The moving ship, wheel and boxes as Core Animation layers, played by the window server
   NativeDock.swift          Native Dock hide/restore: prefs backup, writes, Dock restart, verify, crash watchdog
   NativeDockController.swift  "Hide the macOS Dock" toggle, first-time dialog, alerts
   NativeDockMenu.swift      Window list, recents and app actions read from the native Dock's tile menu over Accessibility
@@ -256,6 +258,8 @@ Tests/portsideTests/        XCTest target (`@testable import portside`); run wit
   NativeDockTests.swift     Hide and restore against an in-memory com.apple.dock: exact types, deleted keys, rollback, refusals, damaged backup
   AgentHooksTests.swift     Hook install and removal in a temporary home: user hooks kept, backups, modes, codex_hooks, the script's session file
   AgentSessionDiscoveryTests.swift  T3 Code, OpenCode and Bionic rows from fixture SQLite databases, T3 merge with the hook session
+  ProcessExitTests.swift     Exit status of another process, when the watchdog reopens Portside, its environment
+  ThinkingLoaderLayersTests.swift  Every moving style loops, seamlessly, at the capped rate
   HeadlessAgentsTests.swift  Which command lines count as one-shot runs, scratch folders, working then done for 30 min
   RevealLatencyTests.swift  Percentiles, budget count, sample cap
   DiagnosticsTests.swift    Report contents and home folder redaction

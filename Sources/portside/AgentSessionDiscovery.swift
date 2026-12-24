@@ -20,7 +20,10 @@ enum AgentSessionDiscovery {
     /// Bionic sessions, and ChatGPT chats that are replying or just replied.
     /// `existing` are hook sessions already loaded; used to skip OpenCode rows
     /// that T3 already surfaces for the same project folder.
-    static func discover(existing: [AgentSession] = []) -> [AgentSession] {
+    /// Reads databases and the process list, so call it off the main thread;
+    /// `chats` are ChatGPT's, which only the main thread may read. One caller
+    /// at a time (`AgentSessionReader`'s queue).
+    static func discover(existing: [AgentSession] = [], chats: [AgentSession] = []) -> [AgentSession] {
         // Isolated test homes must not read the developer's real T3/OpenCode DBs.
         if let fixed = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"], fixed.hasPrefix("/tmp/") {
             return []
@@ -42,7 +45,7 @@ enum AgentSessionDiscovery {
                                                        launched: bionic.launchDate, scratchRoot: bionicProjects.path))
             }
         }
-        next.append(contentsOf: ChatGPTReplies.shared.sessions())
+        next.append(contentsOf: chats)
         // One-shot runs an app starts with hooks off (Crate). T3 Code is read
         // from its database above.
         let headless = HeadlessAgents.scan(skipping: Set(existing.map(\.pid)), skipHosts: ["com.t3tools.t3code"])

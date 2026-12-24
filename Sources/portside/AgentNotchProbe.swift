@@ -74,7 +74,7 @@ enum AgentNotchProbe {
             try JSONSerialization.data(withJSONObject: json).write(to: directory.appendingPathComponent("notch-preview-\(index).json"))
         }
         let agents = AgentStatusWidget()
-        agents.refresh()
+        agents.refreshNow()
         return agents
     }
 

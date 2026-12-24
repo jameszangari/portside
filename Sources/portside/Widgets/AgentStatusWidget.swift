@@ -25,6 +25,13 @@ final class AgentStatusWidget: DockWidget {
 
     private var watcher: DispatchSourceFileSystemObject?
     private var attentionCheck: DispatchWorkItem?
+    /// Between `start` and `stop`: a read that ends later is dropped.
+    private var running = false
+    private var reading = false
+    private var readAgain = false
+    private let reader = AgentSessionReader()
+    /// Shared: `HeadlessAgents.Tracker` is used only from here.
+    private static let queue = DispatchQueue(label: "com.james.portside.agents", qos: .utility)
     private let logger = Logger(subsystem: "com.james.portside", category: "Widgets")
 
     static let directory: URL = FileManager.default
@@ -32,6 +39,7 @@ final class AgentStatusWidget: DockWidget {
         .appendingPathComponent("com.james.portside/agents", isDirectory: true)
 
     func start() {
+        running = true
         AgentHooks.updateScriptIfInstalled()
         try? FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
@@ -50,6 +58,7 @@ final class AgentStatusWidget: DockWidget {
     }
 
     func stop() {
+        running = false
         watcher?.cancel()
         watcher = nil
         ChatGPTReplies.shared.onChange = nil
@@ -58,26 +67,37 @@ final class AgentStatusWidget: DockWidget {
         AppActivity.shared.setAgentWorking(nil)
     }
 
+    /// Reads off the main thread: the session databases and the process list
+    /// took about 50 ms, every 10 s, while the dock and notch may be moving.
+    /// A refresh asked for during a read runs once that read ends.
     func refresh() {
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: Self.directory, includingPropertiesForKeys: nil)) ?? []
-        var next: [AgentSession] = []
-        for url in files where url.pathExtension == "json" {
-            guard let session = AgentSession(contentsOf: url) else { continue }
-            // SessionEnd, or the agent quit without one: forget it.
-            if session.ended || (session.pid > 0 && !Self.isAlive(session.pid)) {
-                try? FileManager.default.removeItem(at: url)
-                continue
-            }
-            var located = session
-            if located.host == nil {
-                located.host = hostName(session.pid)
-            }
-            next.append(located)
+        guard !reading else {
+            readAgain = true
+            return
         }
-        // T3 Code / OpenCode / ChatGPT / Bionic do not fire Claude hooks; merge their local DBs.
-        next = Self.merged(hooks: next, discovered: AgentSessionDiscovery.discover(existing: next))
-        next.sort { $0.updated > $1.updated }
+        reading = true
+        let chats = ChatGPTReplies.shared.sessions()
+        Self.queue.async { [weak self, reader] in
+            let result = reader.read(chats: chats)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.reading = false
+                let again = self.readAgain
+                self.readAgain = false
+                guard self.running else { return }
+                self.show(result)
+                if again { self.refresh() }
+            }
+        }
+    }
+
+    /// Reads and shows at once, for debug renders.
+    func refreshNow() {
+        show(Self.queue.sync { reader.read(chats: []) })
+    }
+
+    private func show(_ result: AgentSessionReader.Result) {
+        let next = result.sessions
         // An answered prompt writes no hook file; look again soon so "Needs
         // you" clears within a couple of seconds, not at the 10 s refresh.
         attentionCheck?.cancel()
@@ -86,7 +106,7 @@ final class AgentStatusWidget: DockWidget {
             attentionCheck = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
         }
-        AppActivity.shared.setAgentWorking(workingHosts(next))
+        AppActivity.shared.setAgentWorking(result.workingHosts)
         if next != sessions {
             sessions = next
             let running = next.filter { $0.state == .running }.count
@@ -136,6 +156,40 @@ final class AgentStatusWidget: DockWidget {
             }
             return parts.joined(separator: " · ")
         }.joined(separator: "   ")
+    }
+}
+
+/// Reads every agent session: the hook files, then what
+/// `AgentSessionDiscovery` finds. Used on one queue only.
+final class AgentSessionReader: @unchecked Sendable {
+    struct Result {
+        /// Newest first.
+        var sessions: [AgentSession]
+        /// Bundle ids of the apps with a running agent.
+        var workingHosts: Set<String>
+    }
+
+    func read(chats: [AgentSession]) -> Result {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: AgentStatusWidget.directory, includingPropertiesForKeys: nil)) ?? []
+        var next: [AgentSession] = []
+        for url in files where url.pathExtension == "json" {
+            guard let session = AgentSession(contentsOf: url) else { continue }
+            // SessionEnd, or the agent quit without one: forget it.
+            if session.ended || (session.pid > 0 && !Self.isAlive(session.pid)) {
+                try? FileManager.default.removeItem(at: url)
+                continue
+            }
+            var located = session
+            if located.host == nil {
+                located.host = hostName(session.pid)
+            }
+            next.append(located)
+        }
+        // T3 Code / OpenCode / ChatGPT / Bionic do not fire Claude hooks; merge their local DBs.
+        next = AgentStatusWidget.merged(hooks: next, discovered: AgentSessionDiscovery.discover(existing: next, chats: chats))
+        next.sort { $0.updated > $1.updated }
+        return Result(sessions: next, workingHosts: workingHosts(next))
     }
 
     /// Bundle ids of the apps hosting a running session: the agent's own

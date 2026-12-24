@@ -30,7 +30,11 @@ stamp() { /usr/libexec/PlistBuddy -c "Print :$1" "$target/Contents/Info.plist" 2
 echo "Installed $target $(shasum -a 256 "$target/Contents/MacOS/portside" | cut -c1-16)"
 echo "Build: $(stamp CFBundleShortVersionString) dev, $(stamp PortsideBuildBranch) $(stamp PortsideBuildCommit) (dirty: $(stamp PortsideBuildDirty)), built $(stamp PortsideBuildDate)"
 if $launch; then
-    open "$target"
+    # A plain `open` hands the app this shell's environment. Run by a coding
+    # agent, that marks Portside as the agent's own process, and the agent's
+    # app kills it when the turn ends.
+    env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/zsh}" \
+        PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/open "$target"
     for _ in $(seq 1 20); do pgrep -x portside >/dev/null && break; sleep 0.5; done
     if pgrep -x portside >/dev/null; then
         echo "Running: pid $(pgrep -x portside | head -1)"
