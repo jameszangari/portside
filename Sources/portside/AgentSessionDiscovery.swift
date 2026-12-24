@@ -9,7 +9,8 @@ import os.log
 /// busy/idle timestamps in `~/.local/share/opencode/opencode.db`. Both are
 /// read-only, local, and need no tokens. Bionic (LM Studio) keeps one
 /// `ng-sessions.sqlite` per project under `~/.lmstudio/apps/bionic/projects`.
-/// ChatGPT keeps no such record, so
+/// `HeadlessAgents` finds `claude -p` / `codex exec` runs that apps start with
+/// hooks turned off. ChatGPT keeps no such record, so
 /// `ChatGPTReplies` reads its windows instead. Hook-fed Claude/Codex files stay the
 /// primary source for CLI agents.
 enum AgentSessionDiscovery {
@@ -42,6 +43,10 @@ enum AgentSessionDiscovery {
             }
         }
         next.append(contentsOf: ChatGPTReplies.shared.sessions())
+        // One-shot runs an app starts with hooks off (Crate). T3 Code is read
+        // from its database above.
+        let headless = HeadlessAgents.scan(skipping: Set(existing.map(\.pid)), skipHosts: ["com.t3tools.t3code"])
+        next.append(contentsOf: HeadlessAgents.Tracker.shared.update(headless))
         return next
     }
 

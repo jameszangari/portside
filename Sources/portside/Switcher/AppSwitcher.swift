@@ -44,7 +44,7 @@ struct SwitcherActions {
     /// app with no bundle URL is unhidden and activated directly.
     static let live = SwitcherActions(
         modifierFlags: { NSEvent.modifierFlags },
-        frontmostPID: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
+        frontmostPID: { NSWorkspace.shared.frontmostApplication?.livePID },
         activate: { item, failed in
             guard let app = NSRunningApplication(processIdentifier: item.key.pid), !app.isTerminated,
                   app.bundleIdentifier == item.bundleIdentifier else { return false }

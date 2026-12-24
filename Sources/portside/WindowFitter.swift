@@ -112,7 +112,7 @@ final class WindowFitter {
         guard let fitter = active, let reservation = fitter.reservation, AXIsProcessTrusted() else { return }
         fitter.reservation = nil
         let target = Self.target(for: reservation)
-        let pids = NSWorkspace.shared.runningApplications.filter(isWatchable).map(\.processIdentifier)
+        let pids = NSWorkspace.shared.runningApplications.filter(isWatchable).map(\.livePID)
         fitter.queue.sync {
             fitter.target = nil
             fitter.release(pids, from: target, to: target.visibleEdge)
@@ -143,7 +143,7 @@ final class WindowFitter {
             return
         }
         loggedUntrusted = false
-        let pids = NSWorkspace.shared.runningApplications.filter(Self.isWatchable).map(\.processIdentifier)
+        let pids = NSWorkspace.shared.runningApplications.filter(Self.isWatchable).map(\.livePID)
         let newTarget = new.map(Self.target(for:))
         if let old {
             let oldTarget = Self.target(for: old)
@@ -172,7 +172,7 @@ final class WindowFitter {
         })
         workspaceObservers.append(center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            let pid = app.processIdentifier
+            let pid = app.livePID
             self?.queue.async { self?.unwatch(pid) }
         })
         // The primary display's height anchors AX coordinates.
@@ -213,7 +213,7 @@ final class WindowFitter {
 
     private func watch(_ app: NSRunningApplication) {
         guard Self.isWatchable(app) else { return }
-        let pid = app.processIdentifier
+        let pid = app.livePID
         queue.async { self.attach(pid: pid, attempt: 0) }
     }
 

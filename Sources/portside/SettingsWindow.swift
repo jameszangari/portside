@@ -610,10 +610,29 @@ private struct SettingsSidebar: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(AppInfo.name).font(.headline)
-                Text("v\(AppInfo.version)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text("v\(AppInfo.version)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if AppInfo.dev != nil {
+                        Text("DEV")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.orange, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                            .accessibilityLabel("Development build")
+                    }
+                }
+                // Which local build is running, so a test is never on a stale one.
+                if let dev = AppInfo.dev {
+                    Text(dev.summary())
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             Spacer(minLength: 0)
         }

@@ -140,6 +140,21 @@ set_key CFBundleDisplayName string Portside
 set_key CFBundlePackageType string APPL
 set_key CFBundleShortVersionString string "$version"
 set_key CFBundleVersion string "$version"
+# Local builds carry a dev stamp so Settings shows exactly which build is
+# running. Release builds (--notarize) do not; they rely on BuildInfo.swift.
+if [ "$notarize" = false ]; then
+    set_key PortsideDevBuild bool true
+    set_key PortsideBuildDate string "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    if git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+        set_key PortsideBuildCommit string "$(git -C "$root" rev-parse --short HEAD)"
+        set_key PortsideBuildBranch string "$(git -C "$root" branch --show-current)"
+        if [ -n "$(git -C "$root" status --porcelain -- . ':(exclude)Sources/portside/BuildInfo.swift')" ]; then
+            set_key PortsideBuildDirty bool true
+        else
+            set_key PortsideBuildDirty bool false
+        fi
+    fi
+fi
 set_key CFBundleIconFile string AppIcon
 set_key CFBundleInfoDictionaryVersion string 6.0
 set_key LSMinimumSystemVersion string 26.0

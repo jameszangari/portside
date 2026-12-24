@@ -443,7 +443,7 @@ final class AppActivity: ObservableObject {
             .compactMap { app in
                 let path = app.bundleURL.map { DockBadges.standardPath($0.path) }
                 guard let key = app.bundleIdentifier ?? path else { return nil }
-                return DockApp(pid: app.processIdentifier, key: key, path: path)
+                return DockApp(pid: app.livePID, key: key, path: path)
             }
     }
 

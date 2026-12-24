@@ -182,7 +182,7 @@ final class LiveMenuBarEmptyAreaProbe: MenuBarEmptyAreaProbe {
         if !notchCounts, screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             notch = CGRect(x: left.maxX, y: band.minY, width: right.minX - left.maxX, height: band.height)
         }
-        guard let menusEnd = MenuBarFrontMenus.end(pid: NSWorkspace.shared.frontmostApplication?.processIdentifier) else { return "app menus unreadable" }
+        guard let menusEnd = MenuBarFrontMenus.end(pid: NSWorkspace.shared.frontmostApplication?.livePID) else { return "app menus unreadable" }
         guard let items = statusItemRects(screen: screen, band: band) else { return "status items unreadable" }
         // App menus are only drawn on the active display's bar.
         let menusHere = menusEnd > screen.frame.minX && menusEnd <= screen.frame.maxX
@@ -226,7 +226,7 @@ final class LiveMenuBarEmptyAreaProbe: MenuBarEmptyAreaProbe {
         if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
            role as? String == kAXMenuBarRole { return false }
         let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
-        return id != "com.apple.MenuBarAgent" && id != "com.apple.systemuiserver" && pid != NSWorkspace.shared.frontmostApplication?.processIdentifier
+        return id != "com.apple.MenuBarAgent" && id != "com.apple.systemuiserver" && pid != NSWorkspace.shared.frontmostApplication?.livePID
     }
 
     private var cached: (at: Date, items: [MenuBarDrawnOwners.Item])?

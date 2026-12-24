@@ -355,6 +355,8 @@ final class MenuBarStyleOverlay {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var timer: Timer?
     private var task: Task<Void, Never>?
+    /// Where the front app's menus last ended, for a read that fails.
+    private var lastMenus: (pid: pid_t, end: CGFloat)?
     private static let pillRefresh: TimeInterval = 1.5
 
     func apply(_ next: MenuBarLook) {
@@ -423,14 +425,18 @@ final class MenuBarStyleOverlay {
         }
         let needsItems = shape == .pills
         // Read here: the frontmost app is only current on the main thread.
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let front = NSWorkspace.shared.frontmostApplication?.livePID
         // Portside's own menus only answer Accessibility on its main thread.
         let frontIsSelf = front == ProcessInfo.processInfo.processIdentifier
         let ownMenus = needsItems && frontIsSelf ? MenuBarFrontMenus.end(pid: front) : nil
         task = Task { [weak self] in
             let reading = needsItems ? await Task.detached(priority: .utility) { (frontIsSelf ? ownMenus : MenuBarFrontMenus.end(pid: front), MenuBarDrawnOwners.items()) }.value : (nil, nil)
             guard !Task.isCancelled else { return }
-            self?.layout(reading.0, reading.1)
+            guard let self else { return }
+            if let front, let end = reading.0 { self.lastMenus = (front, end) }
+            // A busy app can miss one read: keep its pill instead of blinking it off.
+            let kept = self.lastMenus.flatMap { $0.pid == front ? $0.end : nil }
+            self.layout(reading.0 ?? kept, reading.1)
         }
     }
 
@@ -526,7 +532,8 @@ final class MenuBarStyleOverlay {
         )
     }
 
-    private static func makePanel(_ model: MenuBarStyleModel) -> NSPanel {
+    /// Internal for tests.
+    static func makePanel(_ model: MenuBarStyleModel) -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) - 1)
         panel.backgroundColor = .clear
@@ -540,6 +547,10 @@ final class MenuBarStyleOverlay {
         let content = NSHostingView(rootView: MenuBarStyleContent(model: model))
         // The panel is the menu bar itself, including the top safe area.
         content.safeAreaRegions = []
+        // The panel's size comes from its display alone. By default the
+        // outlines would set the window's minimum size and fight a display
+        // change, which AppKit ends with an exception.
+        content.sizingOptions = []
         panel.contentView = content
         return panel
     }

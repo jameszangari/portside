@@ -5,17 +5,22 @@ import OSLog
 
 /// Which bundles to hide and what the allow-list holds. Pure.
 enum MenuBarAssertionPlan {
-    /// Verified on macOS 27.0.1: 0 battery, 1 bluetooth, 2 clock, 5 sound,
-    /// 6 wifi, 8 controlcenter. Other codes (3, 4, 7, 9 and up) exposed
-    /// nothing on the test bar. A verified subset, not the full list.
-    static let systemItems = [0, 1, 2, 5, 6, 8]
+    /// Codes 0 to 8 follow Bartender 7.3's macOS 27 list (battery, bluetooth,
+    /// clock, displays, keyboard, volume, wifi, screen mirroring, Control
+    /// Center). 0, 1, 2, 5, 6 and 8 were verified by hand on macOS 27.0.1;
+    /// 3, 4 and 7 only change anything while that item is on the bar.
+    /// Now Playing has no code, so no app can hide it this way.
+    static let systemItems = Array(0...8)
     /// Apple's own items, by the section-map bundle name Layout gives them.
     static let appleItems: [(bundle: String, code: Int, title: String, symbol: String)] = [
         ("apple.battery", 0, "Battery", "battery.100"),
         ("apple.bluetooth", 1, "Bluetooth", "wave.3.right"),
         ("apple.clock", 2, "Clock", "clock"),
+        ("apple.display", 3, "Display", "display"),
+        ("apple.keyboard", 4, "Keyboard Brightness", "light.max"),
         ("apple.sound", 5, "Sound", "speaker.wave.2"),
         ("apple.wifi", 6, "Wi-Fi", "wifi"),
+        ("apple.screenmirroring", 7, "Screen Mirroring", "rectangle.on.rectangle"),
         ("apple.controlcenter", 8, "Control Center", "switch.2"),
     ]
     /// Menu bar managers that hide items themselves. Two holders union their
@@ -31,6 +36,12 @@ enum MenuBarAssertionPlan {
     static func locationProblem(bundlePath: String) -> String? {
         bundlePath.hasPrefix("/Applications/") ? nil
             : "macOS only keeps Portside's own icon while hiding when Portside is in /Applications. Install it there to hide items."
+    }
+
+    /// You put Portside's own icon in a hidden section, so it hides with the
+    /// rest and a missing icon is the point, not a failure.
+    static func hidesPortside(hidden: Set<String>, portside: String) -> Bool {
+        hidden.contains(portside.lowercased())
     }
 
     /// Owners that must stay allowed: Apple's own extras and SystemUIServer.
@@ -50,11 +61,16 @@ enum MenuBarAssertionPlan {
     }
 
     /// Every running bundle that is not hidden, plus Apple's owners and
-    /// Portside itself, in a fixed order so equal inputs compare equal.
+    /// Portside itself unless you hid it too, in a fixed order so equal
+    /// inputs compare equal.
     static func config(running: [String], hidden: Set<String>, portside: String) -> MenuBarAssertionConfig {
         var allowed = Set(running.filter { !hidden.contains($0.lowercased()) })
         allowed.formUnion(alwaysAllowed)
-        allowed.insert(portside)
+        if hidesPortside(hidden: hidden, portside: portside) {
+            allowed.remove(portside)
+        } else {
+            allowed.insert(portside)
+        }
         let codes = appleItems.filter { !hidden.contains($0.bundle) }.map(\.code)
         return MenuBarAssertionConfig(systemItems: codes, bundleIdentifiers: allowed.sorted())
     }
@@ -248,6 +264,9 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
     private let bundlePath: String
     private let launchDebounce: Duration
     private var hidden = false
+    /// Set while the held assertion hides Portside's own icon on purpose.
+    private final class Flag { var on = false }
+    private let ownIconHidden: Flag
     private var installed = false
     private var alwaysHiddenClipped = false
     private var observers: [NSObjectProtocol] = []
@@ -349,11 +368,14 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
         self.onToggle = onToggle
         self.turnOff = turnOff
         let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownIcon = Flag()
+        ownIconHidden = ownIcon
         controller = MenuBarAssertionController(
             bridge: bridge,
             activationTimeout: activationTimeout,
             verifyDelay: verifyDelay,
             verifyControl: { [base] in
+                if ownIcon.on { return nil }
                 guard base.controlIsOnScreen() else { return "Portside's control item is not on screen, so the hide was undone." }
                 // The status item window keeps its frame while hidden, so ask the
                 // menu bar itself whether Portside still has an item drawn.
@@ -384,7 +406,7 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
         observers.append(center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             let bundle = app?.bundleIdentifier
-            let pid = app?.processIdentifier
+            let pid = app?.livePID
             MainActor.assumeIsolated {
                 self?.itemsChanged()
                 self?.appLaunched(bundle: bundle, pid: pid)
@@ -535,6 +557,7 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
             }
             return
         }
+        ownIconHidden.on = MenuBarAssertionPlan.hidesPortside(hidden: hiddenBundles, portside: portsideBundle)
         controller.request(MenuBarAssertionPlan.config(running: running, hidden: hiddenBundles, portside: portsideBundle), force: force)
     }
 

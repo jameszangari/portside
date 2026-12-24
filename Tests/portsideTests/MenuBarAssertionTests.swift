@@ -77,7 +77,7 @@ final class MenuBarAssertionTests: XCTestCase {
     func testConfigKeepsEveryoneElsePortsideAndAppleOwners() {
         let plan = MenuBarAssertionPlan.config(running: ["Com.A.App", "com.keep.app", "com.keep.app"], hidden: ["com.a.app"], portside: "com.james.portside")
         XCTAssertEqual(plan.bundleIdentifiers, ["com.apple.MenuBarAgent", "com.apple.systemuiserver", "com.james.portside", "com.keep.app"])
-        XCTAssertEqual(plan.systemItems, [0, 1, 2, 5, 6, 8], "battery, bluetooth, clock, sound, wifi, control center")
+        XCTAssertEqual(plan.systemItems, Array(0...8), "every Apple item Bartender 7.3 names, Now Playing has no code")
         XCTAssertEqual(plan, MenuBarAssertionPlan.config(running: ["com.keep.app", "Com.A.App"], hidden: ["com.a.app"], portside: "com.james.portside"), "order does not matter")
     }
 
@@ -288,7 +288,7 @@ final class MenuBarAssertionTests: XCTestCase {
         XCTAssertFalse(held.bundleIdentifiers.contains("com.a.app"))
         XCTAssertTrue(held.bundleIdentifiers.contains("com.keep.app"))
         XCTAssertTrue(held.bundleIdentifiers.contains("com.james.portside"))
-        XCTAssertEqual(held.systemItems, [0, 1, 2, 5, 6, 8])
+        XCTAssertEqual(held.systemItems, Array(0...8))
         XCTAssertEqual(base.applied, [true], "the control item shows the state")
         surface.apply(hidden: false)
         XCTAssertEqual(bridge.live, 0)
@@ -458,7 +458,36 @@ final class MenuBarAssertionTests: XCTestCase {
 
     func testAppleItemCodesFollowMembership() {
         let plan = MenuBarAssertionPlan.config(running: ["com.keep.app"], hidden: ["apple.clock", "apple.wifi"], portside: "com.james.portside")
-        XCTAssertEqual(plan.systemItems, [0, 1, 5, 8], "clock and wi-fi are left off the allow-list")
+        XCTAssertEqual(plan.systemItems, [0, 1, 3, 4, 5, 7, 8], "clock and wi-fi are left off the allow-list")
+    }
+
+    func testPortsideHidesItselfOnlyWhenAssigned() {
+        let kept = MenuBarAssertionPlan.config(running: ["com.keep.app"], hidden: ["com.a.app"], portside: "com.james.portside")
+        XCTAssertTrue(kept.bundleIdentifiers.contains("com.james.portside"))
+        let hidden = MenuBarAssertionPlan.config(running: ["com.keep.app", "com.james.portside"], hidden: ["com.james.portside"], portside: "com.james.portside")
+        XCTAssertFalse(hidden.bundleIdentifiers.contains("com.james.portside"), "your choice wins over the usual keep")
+        XCTAssertTrue(hidden.bundleIdentifiers.contains("com.keep.app"))
+    }
+
+    func testHidingPortsideOnPurposeIsNotUndone() async {
+        let bridge = FakeBridge()
+        let base = MenuBarShelfTests.FakeSurface()
+        let surface = AssertionShelfSurface(
+            base: base, bridge: bridge,
+            assignments: { ["com.james.portside:#0": .hidden] }, runningBundles: { ["com.james.portside", "com.keep.app"] },
+            portsideBundle: "com.james.portside", bundlePath: "/Applications/Portside.app",
+            drawnOwners: { [] },
+            launchDebounce: .milliseconds(20), activationTimeout: .milliseconds(150), verifyDelay: .milliseconds(30)
+        )
+        var reasons: [String] = []
+        surface.failureHandler = { reasons.append($0) }
+        surface.install()
+        surface.apply(hidden: true)
+        await settle(300)
+        XCTAssertEqual(bridge.live, 1, "Portside's own icon is missing because you hid it")
+        XCTAssertTrue(reasons.isEmpty)
+        XCTAssertFalse(bridge.handles.last?.config.bundleIdentifiers.contains("com.james.portside") ?? true)
+        surface.remove()
     }
 
     func testOrderPlannerOnlyReshufflesExistingWeights() {

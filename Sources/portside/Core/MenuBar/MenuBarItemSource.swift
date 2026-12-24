@@ -122,7 +122,7 @@ struct AXMenuBarItemSource: MenuBarItemSource {
         running: {
             NSWorkspace.shared.runningApplications.compactMap { app in
                 guard !app.isTerminated, app.processIdentifier != getpid() else { return nil }
-                return (app.processIdentifier, app.bundleIdentifier, app.localizedName ?? app.bundleIdentifier ?? "App")
+                return (app.livePID, app.bundleIdentifier, app.localizedName ?? app.bundleIdentifier ?? "App")
             }
         }
     )

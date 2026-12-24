@@ -150,7 +150,7 @@ final class DockBadges: ObservableObject {
             // milliseconds. NSRunningApplication is thread safe.
             let apps = NSWorkspace.shared.runningApplications
                 .filter { $0.activationPolicy == .regular }
-                .map { RunningApp(pid: $0.processIdentifier, bundleID: $0.bundleIdentifier, path: $0.bundleURL?.path) }
+                .map { RunningApp(pid: $0.livePID, bundleID: $0.bundleIdentifier, path: $0.bundleURL?.path) }
             let running = apps.map { BadgeSource(path: $0.path.map(Self.standardPath), bundleID: $0.bundleID,
                                                   label: LaunchServicesBadges.label(forPID: $0.pid)) }
             let (byPath, byBundleID) = Self.merge(running: running, dock: DockAccessibilityBadges.labelsByPath()) {

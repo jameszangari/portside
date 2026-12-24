@@ -325,6 +325,13 @@ private struct LayoutStrip: View {
                         .help("Turn these off in System Settings")
                 }
             }
+            if section == .hidden, let note = service.portsideHiddenNote {
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle").foregroundStyle(.secondary)
+                    Text(note).helperStyle()
+                    Spacer()
+                }
+            }
         } header: {
             HStack(spacing: 8) {
                 Label(section.title, systemImage: section.symbolName)

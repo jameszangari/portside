@@ -727,7 +727,7 @@ final class AgentNotch {
     /// pointer.
     static func focusedScreen() -> NSScreen? {
         let pointer = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        guard let pid = NSWorkspace.shared.frontmostApplication?.livePID,
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
               let window = windows.first(where: { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }),
               let bounds = window[kCGWindowBounds as String] as? [String: CGFloat],
