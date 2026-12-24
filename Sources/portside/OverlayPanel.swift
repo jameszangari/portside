@@ -22,6 +22,7 @@ final class OverlayPanel {
     var onMouseExited: (() -> Void)?
 
     private let panel: OverlayNSPanel
+    private var spaceObserver: NSObjectProtocol?
     private let container: OverlayContentView
     private let hostingView: OverlayHostingView
     private var placement: (anchor: NSRect, edge: DockEdge, gap: CGFloat)?
@@ -54,6 +55,18 @@ final class OverlayPanel {
 
         container.onMouseEntered = { [weak self] in self?.onMouseEntered?() }
         container.onMouseExited = { [weak self] in self?.onMouseExited?() }
+
+        // One left open follows to the next desktop, like the dock.
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            WindowSpaces.rejoin(self.panel, name: "overlay")
+        }
+    }
+
+    deinit {
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
     }
 
     var ignoresMouseEvents: Bool {
@@ -97,6 +110,9 @@ final class OverlayPanel {
         if !panel.isVisible {
             panel.orderFrontRegardless()
         }
+        // macOS can leave this window on one desktop: a folder then opened
+        // there, out of sight.
+        WindowSpaces.rejoin(panel, name: "overlay")
     }
 
     /// Move beside the supplied rendered anchor. The caller owns any

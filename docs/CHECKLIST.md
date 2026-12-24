@@ -2,6 +2,12 @@
 
 Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and the backlog. The long dated build log that used to live here was removed for the public release; it is in the git history.
 
+## Dock folders on other desktops (2026-12-24)
+
+- [x] Folders and groups opened on another desktop after a swipe (maintainer report). Same macOS 27 fault as the dock's own window (2026-11-23): it stops showing on all Spaces and stays on one. The log showed the dock being repaired on Space 5 while its popups had no repair. `WindowSpaces.rejoin` now covers every dock overlay, menus, the launch bounce and the edge zones, each time they show and on a Space change.
+- [ ] Hand check: swipe between desktops and open a folder, a group and a tile's right-click menu on each; leave a folder open and swipe.
+- Known gap: the Top Notch and menu bar shape have no such repair, since they stay out of full-screen Spaces on purpose.
+
 ## Menu bar shape in full screen (2026-12-24)
 
 - [x] The menu bar shape stayed on screen, empty, over full-screen games (maintainer report). Its panel and the visualizer's now stay out of full-screen Spaces (`.fullScreenNone`; leaving out `.fullScreenAuxiliary` is not enough for an app without a Dock icon), and since macOS ignores that while Settings is open, `MenuBarCoverage` also looks for the full-screen Space's backdrop window; unless macOS is set to keep the menu bar there (`AppleMenuBarVisibleInFullscreen`, read only). For games that fill a normal Space, it clears a display when its menu bar window is gone and an app's window covers it; the visualizer follows.

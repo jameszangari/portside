@@ -546,6 +546,7 @@ final class MenuKeyFocus {
             panel.setFrameOrigin(NSPoint(x: origin.x, y: origin.y - 1))
         }
         panel.orderFrontRegardless()
+        WindowSpaces.rejoin(panel, name: "menu key window")
         panel.makeKey()
     }
 
