@@ -497,10 +497,6 @@ final class MenuKeyFocus {
     /// DockEngine flushes deferred Settings key-focus changes here.
     var onPresentationEnded: (() -> Void)?
 
-    /// Set by DockEngine. The background for the dock's menus, nil for the
-    /// system one.
-    var menuLook: (() -> DockLook?)?
-
     private let panel: KeyOnlyPanel
 
     private init() {
@@ -536,10 +532,7 @@ final class MenuKeyFocus {
             priorLevel = nil
         }
         actionsLogger.info("menu opened (key focus borrowed: \(borrow), key: \(self.panel.isKeyWindow), active: \(NSApp.isActive))")
-        let backdrop = menuLook?().map(DockMenuBackdrop.init)
-        backdrop?.start()
-        menu.popUp(positioning: nil, at: origin, in: nil)
-        backdrop?.stop()
+        menu.popUpStyled(at: origin, in: nil)
         if let window, let priorLevel { window.level = priorLevel }
         if borrow { panel.orderOut(nil) }
         let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"

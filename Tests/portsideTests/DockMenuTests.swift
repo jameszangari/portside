@@ -95,37 +95,69 @@ final class DockMenuTests: XCTestCase {
 
     // MARK: Style
 
-    func testMatchDockLook() {
+    func testLookOverOtherWindows() {
         var dock = DockLook(cornerRadius: 30)
         dock.background.style = .solid
         dock.background.solid.opacity = 0.4
         dock.background.solid.blur = false
-        XCTAssertNil(DockMenuStyle.system.look(dock: dock))
-        let look = DockMenuStyle.dock.look(dock: dock)
-        XCTAssertEqual(look?.cornerRadius, DockMenuStyle.largestCorner)
-        XCTAssertEqual(look?.background.solid.blur, true)
+        dock.background.glass.blurRadius = 0
+        let look = dock.overWindows(largestCorner: PortsideStyle.menuCorner)
+        XCTAssertEqual(look.cornerRadius, PortsideStyle.menuCorner)
+        XCTAssertTrue(look.background.solid.blur, "text behind must not show through")
+        XCTAssertEqual(look.background.glass.blurRadius, GlassBackground().blurRadius)
+        XCTAssertEqual(dock.overWindows().cornerRadius, 30)
+        XCTAssertEqual(DockLook(cornerRadius: 20).overWindows(), DockLook(cornerRadius: 20), "the default is left alone")
     }
 
-    func testStyleIsSavedAndDefaultsToSystem() throws {
-        let fresh = try JSONDecoder().decode(DockModel.self, from: Data("{}".utf8))
-        XCTAssertEqual(fresh.menuStyle, .system)
-        let model = try JSONDecoder().decode(DockModel.self, from: Data(#"{"menuStyle":"dock"}"#.utf8))
-        XCTAssertEqual(model.menuStyle, .dock)
-        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(model)) as? [String: Any]
-        XCTAssertEqual(json?["menuStyle"] as? String, "dock")
+    func testLookChangesFollowTheModel() {
+        let model = DockModel()
+        var seen: [DockLook] = []
+        let watching = model.lookChanges.sink { seen.append($0) }
+        XCTAssertEqual(seen, [model.look], "the current look first")
+        model.setCornerRadius(9, persist: false)
+        model.updateBackground(persist: false) { $0.style = .solid }
+        XCTAssertEqual(seen.map(\.cornerRadius).last, 9)
+        XCTAssertEqual(seen.last, model.look)
+        XCTAssertEqual(seen.count, 3)
+        watching.cancel()
+    }
+
+    func testMenuTextSuitsTheStyleInSubmenusToo() {
+        var look = DockLook(cornerRadius: 12)
+        look.background.style = .solid
+        look.background.solid.opacity = 1
+        look.background.solid.color = PaletteColor(base: RGBAColor(red: 1, green: 1, blue: 1, alpha: 1))
+        let menu = NSMenu()
+        let submenu = NSMenu()
+        menu.addItem(withTitle: "Options", action: nil, keyEquivalent: "").submenu = submenu
+        let backdrop = PortsideMenuBackdrop(look: look)
+        backdrop.start(menu)
+        backdrop.stop()
+        XCTAssertEqual(menu.appearance?.name, .aqua, "black text on white, also in Dark mode")
+        XCTAssertEqual(submenu.appearance?.name, .aqua)
+    }
+
+    func testOnlyThePortsideLogoMenuIsStyledByItself() {
+        let logo = NSMenu()
+        logo.addItem(withTitle: "Portside", action: nil, keyEquivalent: "")
+        XCTAssertTrue(PortsideStatusMenuStyler.isStatusMenu(logo))
+        let main = NSMenu()
+        main.addItem(withTitle: "Portside", action: nil, keyEquivalent: "").submenu = NSMenu()
+        XCTAssertFalse(PortsideStatusMenuStyler.isStatusMenu(main), "the app's main menu stays native")
+        XCTAssertFalse(PortsideStatusMenuStyler.isStatusMenu(NSMenu()))
     }
 
     func testBackdropReplacesTheGlassAndLeavesOtherWindowsAlone() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 80), styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        XCTAssertFalse(DockMenuBackdrop.apply(DockLook(cornerRadius: 12), to: window))
+        XCTAssertFalse(PortsideMenuBackdrop.apply(DockLook(cornerRadius: 12), to: window))
         XCTAssertEqual(window.contentView?.subviews.count, 0)
 
         let rows = NSView()
         let glass = NSGlassEffectView(frame: NSRect(x: 0, y: 0, width: 100, height: 80))
         glass.contentView = rows
         window.contentView?.addSubview(glass)
-        XCTAssertTrue(DockMenuBackdrop.apply(DockLook(cornerRadius: 12), to: window))
+        XCTAssertTrue(PortsideMenuBackdrop.apply(DockLook(cornerRadius: 12), to: window))
         XCTAssertTrue(glass.isHidden)
         XCTAssertEqual(rows.frame, glass.frame)
         XCTAssertTrue(window.contentView?.subviews.last === rows, "rows on top of the background")

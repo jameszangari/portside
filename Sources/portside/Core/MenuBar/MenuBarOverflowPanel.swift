@@ -131,7 +131,7 @@ final class MenuBarOverflowPanel {
         Self.ownMenuIsUp = true
         defer { Self.ownMenuIsUp = false }
         let y = view.isFlipped ? view.bounds.maxY + 4 : view.bounds.minY - 4
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: view)
+        menu.popUpStyled(at: NSPoint(x: 0, y: y), in: view)
     }
 
     func close() {
@@ -361,7 +361,7 @@ private struct MenuBarBarBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         if let dock = look.dock {
-            content.dockBackground(dock, in: RoundedRectangle(cornerRadius: look.cornerRadius, style: .continuous))
+            content.portsideSurface(dock, in: RoundedRectangle(cornerRadius: look.cornerRadius, style: .continuous))
         } else {
             content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: look.cornerRadius, style: .continuous))
         }

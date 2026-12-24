@@ -127,13 +127,12 @@ final class MenuBarVisualizerTests: XCTestCase {
         XCTAssertNil(plain.playingLook, "same look as usual by default")
         XCTAssertFalse(plain.followsMusic)
         var look = MenuBarLook()
-        look.cornerRadius = 6
-        look.shadow = true
-        look.background.style = .solid
-        let copy = MenuBarPlayingLook(from: look)
-        XCTAssertEqual(copy.cornerRadius, 6, "starts as a copy of the usual look")
+        var dock = DockLook(cornerRadius: 6)
+        dock.background.style = .solid
+        let copy = MenuBarPlayingLook(from: dock, shadow: true)
+        XCTAssertEqual(copy.cornerRadius, 6, "starts as a copy of the shared style")
         XCTAssertTrue(copy.shadow)
-        XCTAssertEqual(copy.background, look.background)
+        XCTAssertEqual(copy.background, dock.background)
         look.visualizer.playingLook = copy
         XCTAssertTrue(look.visualizer.followsMusic, "a look alone follows Now Playing")
         let restored = try JSONDecoder().decode(MenuBarLook.self, from: JSONEncoder().encode(look))

@@ -836,7 +836,7 @@ struct DockStrip: View {
                         .environment(\.dockIconGap, spacing)
                         .environment(\.dockEdge, .bottom)
                         .padding(4)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .portsideSurface(dockModel.look.overWindows(largestCorner: 10))
                     dragToken = dragOut.begin(itemID: host.id, source: .strip, label: "Remove",
                                               preview: AnyView(preview), size: tile + 8) {
                         returnToStart(layoutID)

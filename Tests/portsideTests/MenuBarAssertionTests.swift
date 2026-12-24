@@ -846,30 +846,19 @@ final class MenuBarAssertionTests: XCTestCase {
     func testLookDefaultsAndClamps() throws {
         let fresh = try JSONDecoder().decode(MenuBarLook.self, from: Data("{}".utf8))
         XCTAssertEqual(fresh, MenuBarLook())
-        let wild = try JSONDecoder().decode(MenuBarLook.self, from: Data(#"{"barCornerRadius":900,"barIconSize":1,"controlIcon":"nope"}"#.utf8))
-        XCTAssertEqual(wild.barCornerRadius, MenuBarLook.cornerRange.upperBound)
+        let wild = try JSONDecoder().decode(MenuBarLook.self, from: Data(#"{"barIconSize":1,"controlIcon":"nope"}"#.utf8))
         XCTAssertEqual(wild.barIconSize, MenuBarLook.iconSizeRange.lowerBound)
         XCTAssertEqual(wild.controlIcon, .eye)
     }
 
-    func testPanelLookFollowsTheChosenStyle() {
-        let dock = DockLook(cornerRadius: 20)
+    func testPanelLookIsTheSharedStyle() {
+        var dock = DockLook(cornerRadius: 20)
+        dock.background.style = .solid
         var look = MenuBarLook()
-        XCTAssertEqual(look.barStyle, .menuBar)
-        XCTAssertNil(look.panelLook(dock: dock).dock, "no menu bar shape: system material")
-        look.shape = .full
-        look.background.style = .solid
-        look.cornerRadius = 8
-        XCTAssertEqual(look.panelLook(dock: dock).dock?.background, look.background, "follows the menu bar")
-        XCTAssertEqual(look.panelLook(dock: dock).cornerRadius, 8)
-        look.barStyle = .system
-        XCTAssertNil(look.panelLook(dock: dock).dock, "system material")
-        look.barStyle = .dock
-        XCTAssertEqual(look.panelLook(dock: dock).dock, dock)
+        look.barIconSize = 30
+        XCTAssertEqual(look.panelLook(dock: dock).dock, dock.overWindows())
         XCTAssertEqual(look.panelLook(dock: dock).cornerRadius, 20)
-        look.barStyle = .custom
-        look.barBackground.style = .solid
-        XCTAssertEqual(look.panelLook(dock: dock).dock?.background.style, .solid)
+        XCTAssertEqual(look.panelLook(dock: dock).iconSize, 30)
     }
 
     func testRemovedControlStillCountsAsOnScreenAndHasNoSymbol() {
@@ -883,15 +872,15 @@ final class MenuBarAssertionTests: XCTestCase {
         XCTAssertNil(surface.controlFrame, "a removed control anchors nothing")
     }
 
-    func testLookReadsOlderSolidFills() throws {
-        let old = Data(#"{"fill":{"opacity":0.4},"barFill":{"opacity":0.7}}"#.utf8)
+    /// Backgrounds the menu bar used to keep for itself are dropped; the rest stays.
+    func testLookSkipsItsOldBackgrounds() throws {
+        let old = Data(#"{"fill":{"opacity":0.4},"barStyle":"custom","background":{"style":"solid"},"cornerRadius":3,"shape":"pills","shadow":true}"#.utf8)
         let look = try JSONDecoder().decode(MenuBarLook.self, from: old)
-        XCTAssertEqual(look.background.style, .solid)
-        XCTAssertEqual(look.background.solid.opacity, 0.4)
-        XCTAssertEqual(look.barBackground.style, .solid)
-        XCTAssertEqual(look.barBackground.solid.opacity, 0.7)
-        let fresh = try JSONDecoder().decode(MenuBarLook.self, from: Data("{}".utf8))
-        XCTAssertEqual(fresh.background.style, .glass)
+        XCTAssertEqual(look.shape, .pills)
+        XCTAssertTrue(look.shadow)
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(look)) as? [String: Any]
+        XCTAssertNil(saved?["background"])
+        XCTAssertNil(saved?["barStyle"])
     }
 
     func testLayoutMoveRevealsOnTheRealBarEvenInPortsideBarMode() async {

@@ -2,6 +2,16 @@
 
 Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and the backlog. The long dated build log that used to live here was removed for the public release; it is in the git history.
 
+## One Portside style (2026-12-24)
+
+- [x] Settings > Appearance > Portside style is the only place for background and corners. The dock, labels, all of Portside's menus, group and stack grids, the menu bar shape, the Portside Bar, Command Center (panel, actions, messages) and the App Switcher read it through `PortsideStyle.swift`.
+- [x] Removed the separate choices: Right-click menus, Command Center style, Portside Bar style, Menu bar background. Their saved values are ignored and dropped on the next save. "Different look" while music plays stays, as a temporary effect that starts from the shared style.
+- [x] Found on the way: menus on a light style in Dark mode had white text, because a menu ignores its window's appearance.
+- [x] Checked on macOS 27.0 in Dark mode with screenshots: labels, switcher and panel backgrounds over white, black and orange pages in glass, see-through and light solid styles; a menu with a submenu; the Portside logo menu; the Settings panes.
+- [ ] Hand test: hover labels, the Remove label, a group, a folder, the App Switcher, Command Center with its actions (Cmd+K) and a copied message, the Portside Bar, and right-clicking a Top Notch file; change the style while the menu bar shape shows; Light mode.
+- [ ] After merging the Portside Bar rework: its icon label (`MenuBarOverflowPanel.swift`) and the pill in `MenuBarArrangeEditor.swift` still use `.regularMaterial`; give them `portsideSurface`.
+- Known gaps: macOS picks the menu bar's text color, so a light style can make it hard to read in Dark mode; secondary text is faint on glass over a white page; the Top Notch, widget cards, system tooltips and Settings controls keep their own look.
+
 ## Command Center: Raycast parity (2026-12-24)
 
 - [x] Favorites, aliases, a shortcut for any result, hidden rows, sections before you type, typed text after a name, web search fallback, copy or paste on Return, a question before anything that loses work.
@@ -9,7 +19,7 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 - [x] Optional modules, all off by default: Window Layouts, Open Windows, App Menus, My Schedule, Script Commands, Currency Rates, Snippet Keywords. Clipboard History gained images, files, pins, type filters and a preview.
 - [x] Fixed on the way: Safari was not listed unless it was running (macOS 27 keeps it outside /Applications); a late app list left the highlight on the web search.
 - [x] Fixed before release: the module registry dropped a command's question, so Empty Trash ran on the first Return. `testTheQuestionSurvivesRegistrationAndOneReturnRunsNothing` covers it with stand-in actions.
-- [x] Hover and pressed states on everything clickable, kept apart from the keyboard selection; the footer's main action and Cancel are now buttons. The panel matches the Dock, the menu bar or macOS glass (`CommandCenterStyle.swift`).
+- [x] Hover and pressed states on everything clickable, kept apart from the keyboard selection; the footer's main action and Cancel are now buttons. (The panel's look is now the shared one, see One Portside style.)
 - [ ] Hand test: move the pointer over results, actions and the footer; type with the pointer resting on a row (nothing under it should light up); double click a row that asks a question (it must not answer it); each style over a busy window.
 - Debug builds: `PORTSIDE_COMMAND_CENTER="5 mi in km"` shows the panel for a screenshot. It takes no keyboard and runs no command.
 - [ ] Hand test: `empty trash` asks on the first Return and Esc cancels; pasting into an app; window layouts on two displays; a snippet keyword in TextEdit and never in a password field; `menu` in a few apps; joining a meeting; a script with an argument; a copied image shown and pasted back; pick a color; lock; restart shows macOS's dialog (cancel it).
@@ -20,10 +30,9 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 - [x] Option items were broken: measuring the menu moved Hide Others and Force Quit to its end, away from Hide and Quit. Order is now kept, with a test.
 - [x] Matched to the macOS Dock's own menu definitions (`DockMenus.plist`): Finder gets Relaunch and never Quit, apps that are not running get Open, a hung app offers Force Quit without a key, folder menus use headed sections with Options and Open below. Command turns Quit into Relaunch (Portside's own).
 - [x] Windows and commands copied from the native menu no longer get a folder icon. A Finder menu without Options is copied too.
-- [x] Settings > Appearance > Right-click menus: macOS or Match Dock (`DockMenuStyle.swift`).
-- [x] Checked on macOS 27.0 with real menus and screenshots: both styles, Option and Command held (posted events), and Relaunch on Calculator, normal and forced.
-- [ ] Hand test: Option and Command on a real keyboard, before and after opening the menu; Finder > Relaunch; Relaunch on an app with unsaved changes, then Cancel (it must stay open); hold-click and release on an item; Match Dock on each edge, in a group grid, in light mode and with submenus.
-- [ ] Match Dock on macOS 26 (if the menu window is laid out differently there, it keeps the macOS look).
+- [x] Checked on macOS 27.0 with real menus and screenshots: Option and Command held (posted events), and Relaunch on Calculator, normal and forced.
+- [ ] Hand test: Option and Command on a real keyboard, before and after opening the menu; Finder > Relaunch; Relaunch on an app with unsaved changes, then Cancel (it must stay open); hold-click and release on an item.
+- [ ] Menu background on macOS 26 (if the menu window is laid out differently there, it keeps the macOS look).
 - Known gaps: no Assign To (Spaces) in Options and no Show Recents; an app's own submenus are not copied; pressing Option on a Finder menu adds a row at the bottom, which can cover the edge of the dock.
 
 ## Badge bounces with its icon (2026-12-24)

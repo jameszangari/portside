@@ -316,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Created with the delegate so the menu bar scene can observe it.
     let dockModel = DockModel.load()
     lazy var nativeDock = NativeDockController(dockModel: dockModel)
+    private let statusMenuStyler = PortsideStatusMenuStyler()
     private var agentNotch: AgentNotch?
     private var menuBarVisualizer: MenuBarVisualizer?
     private var dockEngine: DockEngine?
@@ -443,7 +444,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let app = NSWorkspace.shared.frontmostApplication
                     return app == .current ? nil : app?.localizedName
                 },
-                look: { [dockModel] in personal.value.style.look(dock: dockModel.look, menuBar: dockModel.menuBarTriggers.look) },
                 openWithApps: { [openWith = OpenWithApps()] path in openWith.apps(for: URL(fileURLWithPath: path)) }
             )
             let center = CommandCenter(commands: commands, moduleTitle: { [modules] namespace in
@@ -484,7 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     probe: LiveMenuBarEmptyAreaProbe()
                 )
                 menuBarTriggers = triggers
-                try modules.register(MenuBarShelfModule(shelf: shelf, triggers: triggers, settings: dockModel.$menuBarTriggers.eraseToAnyPublisher()))
+                try modules.register(MenuBarShelfModule(shelf: shelf, triggers: triggers, settings: dockModel.$menuBarTriggers.eraseToAnyPublisher(), style: dockModel.lookChanges))
                 let reorder = MenuBarReorderService()
                 menuBarReorder = reorder
                 try modules.register(MenuBarReorderModule(service: reorder))

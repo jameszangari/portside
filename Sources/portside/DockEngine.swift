@@ -129,9 +129,7 @@ final class DockEngine {
         self.dockPanel = DockPanel(dockModel: dockModel, strip: strip, magnifier: magnifier)
         self.edgeTracker = EdgeTracker(edge: dockModel.edge)
         hover.setEdge(dockModel.edge)
-        MenuKeyFocus.shared.menuLook = { [weak dockModel] in
-            dockModel.flatMap { $0.menuStyle.look(dock: $0.look) }
-        }
+        PortsideStyle.source = { dockModel.look }
         MenuKeyFocus.shared.onPresentationEnded = { [weak self] in
             self?.flushPendingSettingsKeyFocus()
         }
@@ -166,7 +164,6 @@ final class DockEngine {
 
         dragOut.stripRegion = { [weak dockPanel] in dockPanel?.screenFrame }
         dragOut.gridRegion = { [weak groups, weak stacks] in groups?.gridScreenFrame ?? stacks?.gridScreenFrame }
-        dragOut.look = { [weak dockModel] in dockModel?.look }
         dragOut.onDraggingChanged = { [weak self] dragging in
             guard let self else { return }
             self.groups.itemDragChanged(dragging, fromStrip: self.dragOut.isFromStrip)

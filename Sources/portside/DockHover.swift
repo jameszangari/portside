@@ -184,8 +184,9 @@ final class DockHover {
     }
 }
 
-/// Native semantic colors on an opaque bubble keep labels readable over any
-/// window, independently of the dock's tint, glass, or opacity.
+/// Portside's text pill: hover labels, the drag label and Command Center's
+/// messages. Drawn in the shared style, whose shade keeps the text readable
+/// over any window.
 struct DockLabel: View {
     let title: String
     /// The dock's edge. The tail sits on the side facing the dock.
@@ -205,6 +206,7 @@ struct DockLabel: View {
 
     var body: some View {
         let bubble = LabelBubble(edge: pointing, tail: Self.tail)
+        let look = PortsideStyle.current()
         Text(title)
             .font(.system(size: Self.fontSize, weight: .medium))
             .foregroundStyle(.primary)
@@ -217,11 +219,7 @@ struct DockLabel: View {
             .padding(.vertical, 4)
             .padding(tailSide, pointing == nil ? 0 : Self.tail)
             .fixedSize()
-            .background {
-                bubble.fill(Color(nsColor: .windowBackgroundColor))
-                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-            }
-            .overlay { bubble.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1) }
+            .portsideSurface(look, in: bubble)
     }
 
     private var tailSide: Edge.Set {

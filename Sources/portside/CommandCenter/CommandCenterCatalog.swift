@@ -56,8 +56,6 @@ struct CommandCenterSources {
     var personal: CommandCenterPersonalStore?
     /// The app a paste goes to, by name.
     var frontmostApp: @MainActor () -> String? = { nil }
-    /// The Dock's or menu bar's look, as chosen; nil for system glass.
-    var look: @MainActor () -> DockLook? = { nil }
     var openWithApps: @MainActor (String) -> [URL] = { _ in [] }
 }
 

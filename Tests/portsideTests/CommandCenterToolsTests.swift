@@ -75,25 +75,17 @@ final class CommandCenterToolsTests: XCTestCase {
 
     // MARK: Look and hover
 
-    func testThePanelTakesTheDocksOrMenuBarsLook() {
+    func testThePanelTakesTheSharedLookAndIgnoresAnOldChoice() throws {
         var dock = DockLook(cornerRadius: 40)
         dock.background.style = .solid
-        dock.background.solid.opacity = 1
-        var bar = MenuBarLook()
-        bar.background.style = .solid
-        bar.background.solid.opacity = 1
-        bar.cornerRadius = 12
-        XCTAssertEqual(CommandCenterStyle.dock.look(dock: dock, menuBar: bar)?.background, dock.background)
-        XCTAssertEqual(CommandCenterStyle.dock.look(dock: dock, menuBar: bar)?.cornerRadius, CommandCenterStyle.largestCorner)
-        XCTAssertNil(CommandCenterStyle.menuBar.look(dock: dock, menuBar: bar), "no shape, no background to share")
-        bar.shape = .full
-        XCTAssertEqual(CommandCenterStyle.menuBar.look(dock: dock, menuBar: bar)?.background, bar.background)
-        XCTAssertEqual(CommandCenterStyle.menuBar.look(dock: dock, menuBar: bar)?.cornerRadius, 12)
-        bar.background.solid.opacity = 0.45
-        bar.background.solid.blur = false
-        XCTAssertEqual(CommandCenterStyle.menuBar.look(dock: dock, menuBar: bar)?.background.solid.blur, true, "text behind must not show through")
-        XCTAssertNil(CommandCenterStyle.system.look(dock: dock, menuBar: bar))
-        XCTAssertEqual(CommandCenterPersonal().style, .dock)
+        let source = PortsideStyle.source
+        defer { PortsideStyle.source = source }
+        PortsideStyle.source = { dock }
+        let look = PortsideStyle.current(largestCorner: PortsideStyle.commandCenterCorner)
+        XCTAssertEqual(look.background.style, .solid)
+        XCTAssertEqual(look.cornerRadius, PortsideStyle.commandCenterCorner)
+        let old = try JSONDecoder().decode(CommandCenterPersonal.self, from: Data(#"{"style":"system","returnPastes":true}"#.utf8))
+        XCTAssertTrue(old.returnPastes, "a saved style is skipped, the rest is kept")
     }
 
     func testARestingPointerNeverHighlightsAndTypingClearsIt() {

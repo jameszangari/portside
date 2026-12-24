@@ -77,7 +77,7 @@ Every detail: [docs/FEATURES.md](docs/FEATURES.md). Short lists per surface belo
 - Activity icons: camera, microphone, playing audio, and "working" dots for busy apps and coding agents.
 - **Widgets:** Clock, Battery, Calendar, Weather, System Stats, CPU, Memory, Now Playing (with album art), Agents, AI Usage (Claude, Codex, Copilot). Small, Wide or Extra Wide.
 - **Groups and stacks:** app groups with grids and custom icons, folder stacks (grid, fan or list), network shares, web links, Trash.
-- **Appearance:** Liquid Glass or solid backgrounds, magnification, icon size and gap, one color picker everywhere.
+- **Appearance:** one Portside style (Liquid Glass or solid) for the dock, menus, labels, menu bar, Command Center and App Switcher, magnification, icon size and gap, one color picker everywhere.
 - **Plays well with macOS:** maximized windows stop at a pinned dock, Mission Control and App Exposé push it aside, VoiceOver reads every tile.
 - **Hide the macOS Dock:** saves your settings and puts them back on quit, even after a crash. Imports your native Dock apps and folders.
 

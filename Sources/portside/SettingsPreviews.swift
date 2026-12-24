@@ -174,8 +174,7 @@ struct DockPlacementPreview: View {
             }
         }
         .padding(3)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+        .dockBackground(PortsideStyle.current(largestCorner: 8))
         .offset(shift)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edgeAlignment)
         .padding(4)
@@ -277,7 +276,7 @@ struct SwitcherPreview: View {
                 }
             }
             .padding(10)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .portsideSurface(PortsideStyle.current(largestCorner: 12))
             .animation(previewAnimation(reduceMotion), value: selected)
             .animation(previewAnimation(reduceMotion), value: mode)
         }
@@ -493,21 +492,20 @@ struct MenuBarRehidePicture: View {
 
 struct MenuBarShapePicture: View {
     let shape: MenuBarShape
-    let look: MenuBarLook
+    let dock: DockLook
 
     var body: some View {
         GeometryReader { proxy in
             let size = CGSize(width: proxy.size.width, height: 14)
             let notch = (size.width * 0.42)...(size.width * 0.58)
             let rects = MenuBarStylePlan.rects(shape: shape, size: size, notch: notch, menusEnd: size.width * 0.26, itemsStart: size.width * 0.68)
-            let fill = DockLook(background: look.background, cornerRadius: min(look.cornerRadius, 4))
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.07))
                 ForEach(rects.indices, id: \.self) { index in
                     let rect = rects[index]
                     Color.clear
                         .frame(width: rect.width, height: rect.height)
-                        .dockBackground(fill, in: RoundedRectangle(cornerRadius: min(look.cornerRadius, rect.height / 2), style: .continuous))
+                        .dockBackground(dock, in: RoundedRectangle(cornerRadius: min(dock.cornerRadius, rect.height / 2), style: .continuous))
                         .offset(x: rect.minX, y: rect.minY)
                 }
                 Capsule().fill(Color.primary.opacity(0.6)).frame(width: size.width * 0.16, height: 3).offset(x: 7, y: 5.5)
@@ -522,18 +520,6 @@ struct MenuBarShapePicture: View {
     }
 }
 
-struct MenuBarBarStylePicture: View {
-    let style: MenuBarBarStyle
-    let look: MenuBarLook
-    let dock: DockLook
-
-    var body: some View {
-        var chosen = look
-        chosen.barStyle = style
-        return MenuBarPreviewPanel(look: chosen.panelLook(dock: dock), iconScale: 0.45, count: 4)
-    }
-}
-
 /// The Portside Bar, drawn with the same look as the real one.
 private struct MenuBarPreviewPanel: View {
     let look: MenuBarOverflowPanel.Look
@@ -545,7 +531,7 @@ private struct MenuBarPreviewPanel: View {
     var body: some View {
         let content = PreviewDots(count: count, size: max(look.iconSize * iconScale, 5)).padding(5)
         if let dock = look.dock {
-            content.dockBackground(dock, in: shape)
+            content.portsideSurface(dock, in: shape)
         } else {
             content.background(.regularMaterial, in: shape)
         }
@@ -649,14 +635,13 @@ struct MenuBarLivePreview: View {
             let visibleWidth: CGFloat = 96
             let itemsStart = width - visibleWidth - (inline ? 72 : 0)
             let rects = MenuBarStylePlan.rects(shape: look.shape, size: size, notch: notch, menusEnd: width * 0.2, itemsStart: itemsStart)
-            let fill = DockLook(background: look.background, cornerRadius: look.cornerRadius)
             ZStack(alignment: .topLeading) {
                 PreviewDesktop()
                 ForEach(rects.indices, id: \.self) { index in
                     let rect = rects[index]
                     Color.clear
                         .frame(width: rect.width, height: rect.height)
-                        .dockBackground(fill, in: RoundedRectangle(cornerRadius: min(look.cornerRadius, rect.height / 2), style: .continuous), shadow: look.shadow)
+                        .dockBackground(dock, in: RoundedRectangle(cornerRadius: min(dock.cornerRadius, rect.height / 2), style: .continuous), shadow: look.shadow)
                         .offset(x: rect.minX, y: rect.minY)
                 }
                 HStack(spacing: 8) {
@@ -731,7 +716,7 @@ struct MenuBarLivePreviewCard: View {
 /// The launcher panel: search field, mixed result kinds, and the shortcut.
 struct CommandCenterLauncherPreview: View {
     let shortcut: String?
-    let look: DockLook?
+    let look: DockLook
 
     var body: some View {
         ZStack {
@@ -755,7 +740,7 @@ struct CommandCenterLauncherPreview: View {
                 row("plus.forwardslash.minus", "Calculator", "App", selected: false)
                 row("link", "Team calendar", "Quicklink", selected: false)
             }
-            .modifier(CommandCenterPreviewBackground(look: look))
+            .portsideSurface(look.overWindows(largestCorner: 14))
             .padding(.horizontal, 40).padding(.vertical, 10)
         }
     }
@@ -772,42 +757,76 @@ struct CommandCenterLauncherPreview: View {
     }
 }
 
-/// The panel's background at preview size.
-private struct CommandCenterPreviewBackground: ViewModifier {
-    let look: DockLook?
+// MARK: - Portside style
 
-    func body(content: Content) -> some View {
-        if var small = look {
-            let _ = small.cornerRadius = min(small.cornerRadius * 0.6, 14)
-            content.dockTextScrim(small).dockBackground(small)
-        } else {
-            content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-    }
-}
-
-/// One style, as a small search panel.
-struct CommandCenterStylePicture: View {
-    let look: DockLook?
+/// A label, a menu, a search panel and a small bar, drawn in the shared style.
+struct PortsideStylePreview: View {
+    let look: DockLook
 
     var body: some View {
         ZStack {
             PreviewDesktop()
-            VStack(alignment: .leading, spacing: 5) {
-                Capsule().fill(Color.primary.opacity(0.6)).frame(width: 34, height: 4)
-                RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.2)).frame(height: 8)
-                Capsule().fill(Color.primary.opacity(0.3)).frame(width: 48, height: 4)
+            HStack(alignment: .center, spacing: 22) {
+                VStack(spacing: 6) {
+                    DockLabel(title: "Safari", pointing: .bottom)
+                    HStack(spacing: 6) { ForEach(0..<3, id: \.self) { SampleIcon(index: $0, size: 26) } }
+                        .padding(5)
+                        .dockBackground(look)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    menuRow("New Window", selected: true)
+                    menuRow("Options", selected: false)
+                    Divider()
+                    menuRow("Quit", selected: false)
+                }
+                .padding(5)
+                .frame(width: 118)
+                .portsideSurface(look.overWindows(largestCorner: PortsideStyle.menuCorner))
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Search", systemImage: "magnifyingglass").foregroundStyle(.secondary)
+                    Divider()
+                    Label("Calendar", systemImage: "calendar")
+                }
+                .padding(9)
+                .frame(width: 128)
+                .portsideSurface(look.overWindows(largestCorner: PortsideStyle.commandCenterCorner))
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .frame(width: 92)
-            .modifier(CommandCenterPreviewBackground(look: look))
+            .font(.system(size: 12))
+        }
+        .frame(height: 120)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 0.5))
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Preview of a label, the dock, a menu and Command Center in this style")
+    }
+
+    private func menuRow(_ title: String, selected: Bool) -> some View {
+        Text(title)
+            .foregroundStyle(selected ? Color.white : .primary)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(selected ? Color.accentColor : .clear))
+    }
+}
+
+/// Points a pane at the one place the style is edited.
+struct PortsideStyleRow: View {
+    @Environment(\.openPortsideStyle) private var open
+
+    var body: some View {
+        LabeledContent {
+            Button("Change…", action: open).accessibilityLabel("Change Portside style")
+        } label: {
+            Text("Background and corners")
+            Text("Shared with the dock and everything else Portside draws.").helperStyle()
         }
     }
 }
 
 struct CommandCenterLauncherPreviewCard: View {
     let shortcut: String?
-    let look: DockLook?
+    let look: DockLook
 
     var body: some View {
         SettingsPreviewCard(

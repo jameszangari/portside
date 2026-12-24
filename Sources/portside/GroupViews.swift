@@ -408,8 +408,7 @@ struct GroupPopoverView: View {
                     .strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 2)
             }
         }
-        .dockTextScrim(dockModel.look)
-        .dockBackground(dockModel.look, shadow: true)
+        .portsideSurface(dockModel.look.overWindows(), shadow: true)
     }
 
     /// Finder drop, strip app drop, or in-grid reorder.

@@ -21,14 +21,18 @@ final class MenuBarShelfModule: PortsideModule {
     private let shelf: MenuBarShelf
     private let triggers: MenuBarTriggerService
     private let settings: AnyPublisher<MenuBarTriggerSettings, Never>
+    private let style: AnyPublisher<DockLook, Never>
     private let overlay = MenuBarStyleOverlay()
 
-    /// `settings` publishes the saved trigger choices, current value first.
+    /// `settings` publishes the saved trigger choices and `style` Portside's
+    /// look, each with its current value first.
     init(shelf: MenuBarShelf, triggers: MenuBarTriggerService,
-         settings: AnyPublisher<MenuBarTriggerSettings, Never> = Just(MenuBarTriggerSettings()).eraseToAnyPublisher()) {
+         settings: AnyPublisher<MenuBarTriggerSettings, Never> = Just(MenuBarTriggerSettings()).eraseToAnyPublisher(),
+         style: AnyPublisher<DockLook, Never> = Just(PortsideStyle.source()).eraseToAnyPublisher()) {
         self.shelf = shelf
         self.triggers = triggers
         self.settings = settings
+        self.style = style
     }
 
     var mode: MenuBarShelf.Mode { shelf.mode }
@@ -53,15 +57,18 @@ final class MenuBarShelfModule: PortsideModule {
     func start(_ context: ModuleContext) throws {
         shelf.start()
         triggers.start(MenuBarTriggerSettings())
-        let saved = settings.sink { [triggers, shelf, overlay] value in
+        let saved = settings.sink { [triggers, shelf] value in
             MainActor.assumeIsolated {
                 triggers.apply(value)
                 shelf.applyLook(value.look)
-                overlay.apply(value.look)
             }
+        }
+        let drawn = settings.map(\.look).removeDuplicates().combineLatest(style).sink { [overlay] look, dock in
+            MainActor.assumeIsolated { overlay.apply(look, dock: dock) }
         }
         context.onStop { [overlay] in
             saved.cancel()
+            drawn.cancel()
             MainActor.assumeIsolated { overlay.stop() }
         }
         let workspace = NSWorkspace.shared.notificationCenter

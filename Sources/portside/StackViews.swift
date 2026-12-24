@@ -382,8 +382,7 @@ struct StackPopoverView: View {
                     .strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 2)
             }
         }
-        .dockTextScrim(dockModel.look)
-        .dockBackground(dockModel.look, shadow: true)
+        .portsideSurface(dockModel.look.overWindows(), shadow: true)
     }
 
     private func header(_ stack: FolderStack, layout: StackViewMode) -> some View {

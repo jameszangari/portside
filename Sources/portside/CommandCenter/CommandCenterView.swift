@@ -9,8 +9,6 @@ struct CommandCenterView: View {
     @ObservedObject var center: CommandCenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @Environment(\.colorScheme) private var colorScheme
-
     private var state: CommandCenterState { center.state }
 
     var body: some View {
@@ -22,7 +20,7 @@ struct CommandCenterView: View {
             footer
         }
         .frame(width: CommandCenterLayout.width)
-        .modifier(CommandCenterBackground(look: center.look))
+        .portsideSurface(center.look)
         // Drawn over the glass, not as part of its content, so opening the
         // Action Panel does not change how the window's glass reads.
         .overlay(alignment: .bottomTrailing) {
@@ -34,7 +32,7 @@ struct CommandCenterView: View {
                     .padding(.trailing, 10)
                     .padding(.bottom, 40)
                     .frame(maxHeight: .infinity, alignment: .bottomTrailing)
-                    .environment(\.colorScheme, center.look?.contentScheme ?? colorScheme)
+                    .environment(\.colorScheme, center.look.contentScheme)
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.98, anchor: .bottomTrailing)))
             }
         }
@@ -53,7 +51,7 @@ struct CommandCenterView: View {
     /// A soft shadow outside the glass only: drawn from a shape whose own
     /// area is cut away, so it never darkens the translucent panel.
     private var shadow: some View {
-        let shape = RoundedRectangle(cornerRadius: CommandCenterBackground.cornerRadius(center.look), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: center.look.cornerRadius, style: .continuous)
         return shape
             .fill(.black)
             .shadow(color: .black.opacity(0.45), radius: 22, y: 10)
@@ -541,6 +539,8 @@ private struct CommandCenterActionPanel: View {
     @ObservedObject var center: CommandCenter
     @ObservedObject var hover: CommandCenterHover
 
+    private let look = PortsideStyle.current(largestCorner: PortsideStyle.smallCorner)
+
     var body: some View {
         VStack(spacing: 0) {
             // The list at its own height when it fits, otherwise scrolling
@@ -567,8 +567,9 @@ private struct CommandCenterActionPanel: View {
             .frame(height: 34)
         }
         .frame(width: 280)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .portsideSurface(look)
+        // An opaque style has no edge of its own against the panel under it.
+        .overlay(RoundedRectangle(cornerRadius: look.cornerRadius, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Actions")
