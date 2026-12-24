@@ -24,7 +24,7 @@ Docks that detect the screen edge with repeating timers (every 50 to 250 ms) fee
 | Language / UI | Swift, SwiftUI and AppKit |
 | Window type | Non-activating `NSPanel` |
 | Edge reveal | `NSTrackingArea` `mouseEntered`/`mouseExited` on a thin edge window (zero polling) |
-| Native dock hiding | `autohide` and `autohide-delay` only (see section 4), saved and restored exactly |
+| Native dock hiding | `autohide`, `autohide-delay` and `autohide-time-modifier` only (see section 4), saved and restored exactly |
 | Persistence | Codable JSON (`dock.json`) |
 | Widgets | Plugin protocol (section 5) |
 | Folders | SwiftUI `withAnimation` |
@@ -106,9 +106,9 @@ portside/
 
 ## 4. Native Dock Hide/Restore (Milestone F): ONE mechanism
 
-Hide the native Dock with the **autohide-delay trick only** (do NOT also toggle CoreDock autohide; redundant and they fight):
-- On launch: read and SAVE the user's exact current values (`autohide`, `autohide-delay`, `orientation`, `magnification`, `tilesize`) before changing anything.
-- Set a very large `autohide-delay` so the native Dock never reveals.
+Hide the native Dock with the **autohide preferences only** (do NOT also toggle CoreDock autohide; redundant and they fight):
+- On launch: read and SAVE the user's exact current values (`autohide`, `autohide-delay`, `autohide-time-modifier`, `orientation`, `magnification`, `tilesize`) before changing anything.
+- Set a very large `autohide-delay` so the native Dock never reveals, and a very large `autohide-time-modifier` so a reveal that skips the delay is too slow to see.
 - On quit/uninstall: restore every saved value exactly as it was. Never assume stock defaults.
 
 **User's current native Dock settings to match in Portside AND restore to on quit:**

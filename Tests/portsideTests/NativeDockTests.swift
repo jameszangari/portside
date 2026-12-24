@@ -69,11 +69,12 @@ final class NativeDockTests: XCTestCase {
         XCTAssertNil(try NativeDock.read("magnification"), file: file, line: line)
     }
 
-    func testHideWritesOnlyTheTwoKeysAndRestorePutsBackExactValues() throws {
+    func testHideWritesOnlyTheTouchedKeysAndRestorePutsBackExactValues() throws {
         userSettings()
         try NativeDock.hide()
         XCTAssertTrue(NativeDock.looksHidden())
-        XCTAssertEqual(Set(domain.writes), Set(NativeDock.touchedKeys))
+        XCTAssertEqual(Set(domain.writes), ["autohide", "autohide-delay", "autohide-time-modifier"])
+        XCTAssertEqual(try NativeDock.read("autohide-time-modifier"), .real(NativeDock.hiddenSlide))
         XCTAssertEqual(domain.restarts, 1)
         let backup = try XCTUnwrap(NativeDock.loadBackup())
         XCTAssertEqual(backup.state, .hidden)
@@ -84,6 +85,15 @@ final class NativeDockTests: XCTestCase {
         XCTAssertFalse(NativeDock.backupExists)
         XCTAssertFalse(NativeDock.looksHidden())
         XCTAssertEqual(domain.restarts, 2)
+    }
+
+    func testRestoreDeletesASlideTimeTheUserNeverSet() throws {
+        userSettings()
+        domain.values["autohide-time-modifier"] = nil
+        try NativeDock.hide()
+        XCTAssertNotNil(try NativeDock.read("autohide-time-modifier"))
+        XCTAssertEqual(try NativeDock.restore(), .restored)
+        XCTAssertNil(try NativeDock.read("autohide-time-modifier"))
     }
 
     func testBackupSurvivesAnotherProcessReadingIt() throws {
