@@ -38,7 +38,7 @@ Full feature list. The [README](../README.md) keeps a short summary.
 - Spacers: empty gaps between pinned apps (like native Dock spacer tiles). Reorder by drag; drag out or Remove Spacer to delete. Imported from the macOS Dock on first launch and via Import.
 - The app menu opens above the icon (beside it on the side docks), like the native Dock.
 - Native Dock modifier clicks on app tiles and group grid cells: Cmd-click reveals the app in Finder (no launch), Option-click switches to the app and hides the one that was frontmost, Cmd+Option-click switches and hides all other apps. Portside itself is never hidden.
-- Native-style launch bounce for pinned apps on any edge (sideways on the side docks) and for apps opened from a group grid (optional, off under Reduce Motion).
+- Native-style launch bounce for pinned apps on any edge (sideways on the side docks) and for apps opened from a group grid; a badge moves with its icon (optional, off under Reduce Motion).
 - Hover labels in a reusable non-activating overlay panel, styled as a speech bubble with a tail pointing at the icon, like the native Dock, using the dock's own background (style, frost and tint). A scrim under the text keeps it readable over any backdrop, with less of it the more the dock's own background already covers. Labels stay on one line up to 640pt, then wrap instead of truncating (only past four lines is the middle of a very long file name cut).
 - "Add App to Dock..." from the menu bar item.
 

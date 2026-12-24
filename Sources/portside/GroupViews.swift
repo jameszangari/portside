@@ -531,7 +531,7 @@ private struct GroupAppCell: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: iconSize, height: iconSize)
-                // While launching, the bounce window draws the icon.
+                // While launching, the bounce window draws the icon and its badge.
                 .opacity(bouncer.bouncingID == bounceKey ? 0 : (isHidden && dockModel.dimHiddenApps ? RunningIndicator.hiddenOpacity : 1))
                 // Same drop highlight as a dock tile.
                 .background(
@@ -539,7 +539,7 @@ private struct GroupAppCell: View {
                         .fill(Color.primary.opacity(isDropTarget ? 0.22 : 0))
                         .padding(-3)
                 )
-                .dockBadge(dockModel.showBadges ? badges.badge(for: app) : nil, iconSize: iconSize, style: dockModel.badgeStyle)
+                .dockBadge(dockModel.showBadges && bouncer.bouncingID != bounceKey ? badges.badge(for: app) : nil, iconSize: iconSize, style: dockModel.badgeStyle)
                 .activityChip(running == nil ? nil : activity.activity(for: app), iconSize: iconSize)
                 // Where the bounce window goes (the hosting view fills the
                 // overlay, so global is overlay content space).

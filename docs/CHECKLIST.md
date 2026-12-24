@@ -15,6 +15,11 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 - [ ] Hand test: `empty trash` asks on the first Return and Esc cancels; pasting into an app; window layouts on two displays; a snippet keyword in TextEdit and never in a password field; `menu` in a few apps; joining a meeting; a script with an argument; a copied image shown and pasted back; pick a color; lock; restart shows macOS's dialog (cancel it).
 - Known gaps: no AI chat, extension store, notes, focus sessions, translator, search inside files, `{cursor}` in snippets, inline scripts that refresh, or scripts with more than one argument.
 
+## Badge bounces with its icon (2026-12-24)
+
+- [x] Issue #106: the bounce window drew only the app icon, so the badge stayed on the tile. The badge is now drawn into the bouncing icon, and the tile (dock or group grid) hides its own until the bounce ends. A badge that changes or clears mid-bounce is redrawn.
+- [ ] Hand test: open an app with a badge from the dock and from a group, on the bottom and a side edge, with magnification on and off. The badge should move with the icon and not flicker when it lands.
+
 ## macOS Dock showing after Notification Center (2026-12-24)
 
 - [x] Cause, from the Dock's own log: a pointer reaching the bottom edge about 0.3 s after the Notification Center hot corner made the Dock reveal at once, ignoring its reveal delay (4 of 4 times). Portside's settings were still in place.

@@ -54,6 +54,7 @@ final class DockEngine {
     private var magnifySubscriptions: [AnyCancellable] = []
     private var bounceSettingSubscription: AnyCancellable?
     private var badgeSettingSubscription: AnyCancellable?
+    private var bounceBadgeSubscription: AnyCancellable?
     private var activitySettingSubscription: AnyCancellable?
     private let logger = Logger(subsystem: "com.james.portside", category: "DockEngine")
 
@@ -198,6 +199,9 @@ final class DockEngine {
         bouncer.magnifiedDrawSize = { [weak magnifier] in magnifier?.maxDrawnSize ?? 0 }
         bouncer.magnifiedReach = { [weak magnifier] in magnifier?.maxDisplacement ?? 0 }
         bouncer.magnifyMotion = { [weak magnifier] in magnifier?.lastMotion }
+        bouncer.badgeText = { [weak dockModel, weak badges] app in
+            dockModel?.showBadges == true ? badges?.badge(for: app) : nil
+        }
         flipKeys.onChange = { [weak self] held in self?.magnifyFlipChanged(held) }
         dockPanel.onStripMouseMoved = { [weak self] point in
             guard let self, self.dockPanel.isRevealed else { return }
@@ -377,6 +381,11 @@ final class DockEngine {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] on in self?.badges.setEnabled(on) }
+        // Next main loop turn, once the new values are in. Does nothing
+        // unless an app is bouncing.
+        bounceBadgeSubscription = badges.objectWillChange.merge(with: dockModel.objectWillChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.bouncer.badgesChanged() }
         activitySettingSubscription = dockModel.$activityIcons
             .removeDuplicates()
             .dropFirst()

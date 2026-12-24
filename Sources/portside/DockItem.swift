@@ -337,7 +337,8 @@ struct DockItemView: View {
             .resizable()
             .interpolation(.high)
             .frame(width: size, height: size)
-            // While launching, the bounce window draws the icon. Hidden here
+            // While launching, the bounce window draws the icon and
+            // its badge. Hidden here
             // only visually: the slot and its click target stay put.
             .opacity(bouncer.bouncingID == app.id ? 0 : (isHidden && dockModel.dimHiddenApps ? RunningIndicator.hiddenOpacity : 1))
             // Native-Dock-style drop highlight. Negative padding inside the
@@ -347,7 +348,7 @@ struct DockItemView: View {
                     .fill(Color.primary.opacity(isDropTarget ? 0.22 : 0))
                     .padding(-3)
             )
-            .dockBadge(dockModel.showBadges ? badges.badge(for: app) : nil, iconSize: size, style: dockModel.badgeStyle)
+            .dockBadge(dockModel.showBadges && bouncer.bouncingID != app.id ? badges.badge(for: app) : nil, iconSize: size, style: dockModel.badgeStyle)
             .activityChip(running == nil ? nil : activity.activity(for: app), iconSize: size)
             .contentShape(Rectangle())
             // Modifier state at click time; a tap gesture has no event.
