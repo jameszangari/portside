@@ -5,17 +5,68 @@ import Foundation
 import Security
 import os.log
 
-/// One copied text and when it was copied. Nothing else is kept: no source
+/// One copied thing and when it was copied. Nothing else is kept: no source
 /// app, no type list, no window title.
 struct ClipboardEntry: Codable, Equatable, Identifiable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case text, image, files
+
+        var title: String {
+            switch self {
+            case .text: return "Copied text"
+            case .image: return "Copied image"
+            case .files: return "Copied files"
+            }
+        }
+    }
+
     var id: UUID
+    /// The text, or a line that names an image ("Image, 800 × 600") or files.
     var text: String
     var date: Date
+    var kind: Kind
+    /// Kept past the expiry and listed first.
+    var pinned: Bool
+    /// Paths of copied files. The files themselves are not copied.
+    var files: [String]
 
-    init(id: UUID = UUID(), text: String, date: Date) {
+    init(id: UUID = UUID(), text: String, date: Date, kind: Kind = .text, pinned: Bool = false, files: [String] = []) {
         self.id = id
         self.text = text
         self.date = date
+        self.kind = kind
+        self.pinned = pinned
+        self.files = files
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        text = try c.decode(String.self, forKey: .text)
+        date = try c.decode(Date.self, forKey: .date)
+        kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .text
+        pinned = (try? c.decodeIfPresent(Bool.self, forKey: .pinned)) ?? false
+        files = (try? c.decodeIfPresent([String].self, forKey: .files)) ?? []
+    }
+
+    /// The whole text is one web address.
+    var link: URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard kind == .text, trimmed.hasPrefix("http"), case .success(let url) = QuicklinkURL.validate(trimmed) else { return nil }
+        return url
+    }
+
+    /// What `clip image`, `clip link`, `clip color` and so on list.
+    func isType(_ word: String) -> Bool {
+        switch word {
+        case "text": return kind == .text
+        case "image", "images": return kind == .image
+        case "file", "files": return kind == .files
+        case "link", "links": return link != nil
+        case "color", "colors", "colour", "colours": return kind == .text && ColorText.parse(text) != nil
+        case "pinned", "pin": return pinned
+        default: return false
+        }
     }
 
     /// The first non-blank line, cut for a row title.
@@ -35,6 +86,8 @@ struct ClipboardPrefs: Codable, Equatable, Sendable {
     /// Bundle IDs the person excluded, on top of the built-in list.
     var excludedApps: [String] = []
     var expiryHours = 24
+    /// Also keep copied images and the paths of copied files. Off until chosen.
+    var keepsMedia = false
 
     init() {}
 
@@ -45,6 +98,7 @@ struct ClipboardPrefs: Codable, Equatable, Sendable {
         excludedApps = Array(apps.filter(ClipboardPolicy.isBundleID).prefix(Self.userAppLimit))
         let hours = (try? c.decodeIfPresent(Int.self, forKey: .expiryHours)) ?? 24
         expiryHours = Self.expiryChoices.contains(hours) ? hours : 24
+        keepsMedia = (try? c.decodeIfPresent(Bool.self, forKey: .keepsMedia)) ?? false
     }
 }
 
@@ -55,6 +109,8 @@ struct ClipboardPrefs: Codable, Equatable, Sendable {
 enum ClipboardPolicy {
     static let maxCharacters = 20_000
     static let maxEntries = 100
+    static let maxImageBytes = 10 << 20
+    static let maxFiles = 50
 
     /// Types apps put on the pasteboard to say "do not keep this"
     /// (nspasteboard.org and password manager conventions).
@@ -121,12 +177,12 @@ enum ClipboardPolicy {
     /// Everything that can refuse a copy without looking at its text. Runs
     /// first, so a refused copy's text is never read into Portside.
     /// `secureInput` is true when it is on now or was at the previous look.
-    static func preflight(types: [String], apps: [String?], user: [String], paused: Bool, secureInput: Bool) -> Skip? {
+    static func preflight(types: [String], apps: [String?], user: [String], paused: Bool, secureInput: Bool, keepsMedia: Bool = false) -> Skip? {
         if paused { return .paused }
         if secureInput { return .secureInput }
         if types.contains(where: sensitiveTypes.contains) { return .sensitiveType }
         if apps.contains(where: { isExcluded($0, user: user) }) { return .excludedApp }
-        if types.contains("public.file-url") { return .filePayload }
+        if !keepsMedia, types.contains("public.file-url") { return .filePayload }
         return nil
     }
 
@@ -137,10 +193,12 @@ enum ClipboardPolicy {
         return .capture(text)
     }
 
-    /// Newest first, bounded, with entries past the expiry dropped.
+    /// Pinned first, then newest first, bounded, with entries past the expiry
+    /// dropped. Pinned ones neither expire nor count.
     static func pruned(_ entries: [ClipboardEntry], now: Date, expiryHours: Int) -> [ClipboardEntry] {
         let cutoff = now.addingTimeInterval(-Double(expiryHours) * 3600)
-        return Array(entries.filter { $0.date > cutoff }.sorted { $0.date > $1.date }.prefix(maxEntries))
+        let newest = entries.sorted { $0.date > $1.date }
+        return newest.filter(\.pinned) + newest.filter { !$0.pinned && $0.date > cutoff }.prefix(maxEntries)
     }
 }
 
@@ -154,6 +212,18 @@ protocol PasteboardAccess: AnyObject {
     var string: String? { get }
     /// Replaces the contents with text. Returns the new change count.
     func write(_ text: String) -> Int?
+    /// PNG or TIFF data of a copied image.
+    var image: Data? { get }
+    var files: [URL] { get }
+    func write(png: Data) -> Int?
+    func write(files: [URL]) -> Int?
+}
+
+extension PasteboardAccess {
+    var image: Data? { nil }
+    var files: [URL] { [] }
+    func write(png: Data) -> Int? { nil }
+    func write(files: [URL]) -> Int? { nil }
 }
 
 @MainActor
@@ -166,6 +236,21 @@ final class SystemPasteboard: PasteboardAccess {
     func write(_ text: String) -> Int? {
         board.clearContents()
         return board.setString(text, forType: .string) ? board.changeCount : nil
+    }
+
+    var image: Data? { board.data(forType: .png) ?? board.data(forType: .tiff) }
+    var files: [URL] {
+        board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    func write(png: Data) -> Int? {
+        board.clearContents()
+        return board.setData(png, forType: .png) ? board.changeCount : nil
+    }
+
+    func write(files: [URL]) -> Int? {
+        board.clearContents()
+        return board.writeObjects(files as [NSURL]) ? board.changeCount : nil
     }
 }
 
@@ -313,8 +398,33 @@ struct ClipboardFile {
     }
 
     func write(_ entries: [ClipboardEntry]) throws {
+        try seal(try JSONEncoder().encode(entries), to: url)
+    }
+
+    // MARK: Images, one sealed file each
+
+    var imagesURL: URL { url.deletingPathExtension().appendingPathExtension("images") }
+
+    private func imageURL(_ id: UUID) -> URL { imagesURL.appendingPathComponent(id.uuidString + ".bin") }
+
+    func writeImage(_ png: Data, id: UUID) throws { try seal(png, to: imageURL(id)) }
+
+    func readImage(_ id: UUID) -> Data? {
+        guard let data = try? Data(contentsOf: imageURL(id)), data.starts(with: Self.magic), let key = try? keys.key(),
+              let box = try? AES.GCM.SealedBox(combined: data.dropFirst(Self.magic.count)) else { return nil }
+        return try? AES.GCM.open(box, using: key, authenticating: Self.magic)
+    }
+
+    /// Removes the image files no entry names any more.
+    func pruneImages(keeping ids: Set<UUID>) {
+        let names = Set(ids.map { $0.uuidString + ".bin" })
+        for file in (try? FileManager.default.contentsOfDirectory(at: imagesURL, includingPropertiesForKeys: nil)) ?? [] where !names.contains(file.lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private func seal(_ plain: Data, to url: URL) throws {
         let key = try keys.key()
-        let plain = try JSONEncoder().encode(entries)
         let sealed = try AES.GCM.seal(plain, using: key, authenticating: Self.magic)
         guard let combined = sealed.combined else { throw CocoaError(.fileWriteUnknown) }
         let data = Self.magic + combined
@@ -337,6 +447,7 @@ struct ClipboardFile {
 
     func delete() {
         try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: imagesURL)
     }
 }
 
@@ -361,6 +472,10 @@ final class ClipboardService: ObservableObject {
     static let interval: TimeInterval = 0.75
 
     @Published private(set) var entries: [ClipboardEntry] = []
+    /// Images being sealed, so a save meanwhile does not sweep their files.
+    private var sealing: Set<UUID> = []
+    /// Texts only, newest first, for the Top Notch's page.
+    var textEntries: [ClipboardEntry] { entries.filter { $0.kind == .text } }
     @Published private(set) var prefs = ClipboardPrefs()
     /// The `clipboard` module runs.
     @Published private(set) var isActive = false
@@ -511,17 +626,54 @@ final class ClipboardService: ObservableObject {
         // have been made just before it ended.
         guard ClipboardPolicy.preflight(
             types: pasteboard.types, apps: [front, previousFront], user: prefs.excludedApps,
-            paused: prefs.paused, secureInput: secure || previousSecure
+            paused: prefs.paused, secureInput: secure || previousSecure, keepsMedia: prefs.keepsMedia
         ) == nil else { return }
+        if prefs.keepsMedia, pasteboard.types.contains("public.file-url") { return record(files: pasteboard.files) }
         // Only now is the text read.
-        guard case .capture(let text) = ClipboardPolicy.judge(text: pasteboard.string) else { return }
-        record(text)
+        guard case .capture(let text) = ClipboardPolicy.judge(text: pasteboard.string) else {
+            if prefs.keepsMedia, let image = pasteboard.image { record(image: image) }
+            return
+        }
+        record(ClipboardEntry(text: text, date: now()))
     }
 
-    private func record(_ text: String) {
+    private func record(files: [URL]) {
+        let paths = files.filter(\.isFileURL).map(\.path)
+        guard let first = paths.first, paths.count <= ClipboardPolicy.maxFiles else { return }
+        let name = (first as NSString).lastPathComponent
+        record(ClipboardEntry(text: paths.count == 1 ? name : "\(name) and \(paths.count - 1) more", date: now(), kind: .files, files: paths))
+    }
+
+    /// Made a PNG and sealed off the main thread, then listed.
+    private func record(image data: Data) {
+        guard data.count <= ClipboardPolicy.maxImageBytes * 4 else { return }
+        let file = self.file, id = UUID(), date = now()
+        sealing.insert(id)
+        Task { [weak self] in
+            let size = await Task.detached(priority: .utility) { () -> (Int, Int)? in
+                guard let bitmap = NSBitmapImageRep(data: data), let png = bitmap.representation(using: .png, properties: [:]),
+                      png.count <= ClipboardPolicy.maxImageBytes, (try? file.writeImage(png, id: id)) != nil else { return nil }
+                return (bitmap.pixelsWide, bitmap.pixelsHigh)
+            }.value
+            guard let self else { return }
+            self.sealing.remove(id)
+            guard let size else { return }
+            // Turned off, paused or cleared meanwhile: the image goes too.
+            guard self.isActive, !self.prefs.paused, self.prefs.keepsMedia else { return file.pruneImages(keeping: Set(self.entries.map(\.id))) }
+            self.record(ClipboardEntry(id: id, text: "Image, \(size.0) × \(size.1)", date: date, kind: .image))
+        }
+    }
+
+    private func record(_ entry: ClipboardEntry) {
         let date = now()
-        var kept = entries.filter { $0.text != text }
-        kept.insert(ClipboardEntry(text: text, date: date), at: 0)
+        var entry = entry
+        // The same thing copied again moves up and stays pinned.
+        var kept = entries.filter { old in
+            guard entry.kind != .image, old.kind == entry.kind, old.text == entry.text, old.files == entry.files else { return true }
+            entry.pinned = entry.pinned || old.pinned
+            return false
+        }
+        kept.insert(entry, at: 0)
         entries = ClipboardPolicy.pruned(kept, now: date, expiryHours: prefs.expiryHours)
         persist()
         onChange?()
@@ -546,9 +698,37 @@ final class ClipboardService: ObservableObject {
     func copy(_ id: UUID) -> Result<String?, CommandFailure> {
         if let reason = unavailableReason { return .failure(CommandFailure(reason: reason)) }
         guard let entry = entry(id) else { return .failure(CommandFailure(reason: "That entry has expired or was deleted.")) }
-        guard let count = pasteboard.write(entry.text) else { return .failure(CommandFailure(reason: "macOS would not take the text.")) }
+        let written: Int?
+        switch entry.kind {
+        case .text: written = pasteboard.write(entry.text)
+        case .image:
+            guard let png = file.readImage(id) else { return .failure(CommandFailure(reason: "That image could not be read.")) }
+            written = pasteboard.write(png: png)
+        case .files:
+            let there = entry.files.filter { FileManager.default.fileExists(atPath: $0) }
+            guard !there.isEmpty else { return .failure(CommandFailure(reason: "Those files were moved or deleted.")) }
+            written = pasteboard.write(files: there.map { URL(fileURLWithPath: $0) })
+        }
+        guard let count = written else { return .failure(CommandFailure(reason: "macOS would not take the text.")) }
         ownCount = count
         return .success(nil)
+    }
+
+    func imageData(_ id: UUID) async -> Data? {
+        guard isActive, entry(id)?.kind == .image else { return nil }
+        let file = self.file
+        return await Task.detached(priority: .userInitiated) { file.readImage(id) }.value
+    }
+
+    func togglePin(_ id: UUID) -> Result<String?, CommandFailure> {
+        if let reason = unavailableReason { return .failure(CommandFailure(reason: reason)) }
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return .failure(CommandFailure(reason: "That entry is already gone.")) }
+        entries[index].pinned.toggle()
+        let pinned = entries[index].pinned
+        entries = ClipboardPolicy.pruned(entries, now: now(), expiryHours: prefs.expiryHours)
+        persist()
+        onChange?()
+        return .success(pinned ? "Pinned. It stays until you unpin or delete it." : "Unpinned.")
     }
 
     func delete(_ id: UUID) -> Result<String?, CommandFailure> {
@@ -580,6 +760,12 @@ final class ClipboardService: ObservableObject {
             baseline()
             startTimerIfNeeded()
         }
+    }
+
+    func setKeepsMedia(_ on: Bool) {
+        guard prefs.keepsMedia != on else { return }
+        prefs.keepsMedia = on
+        savePrefs()
     }
 
     func setExpiry(hours: Int) {
@@ -627,13 +813,19 @@ final class ClipboardService: ObservableObject {
         return nil
     }
 
-    static let resultLimit = 8
+    static let resultLimit = 60
 
     func results(for query: String) -> [ClipboardEntry] {
         guard isActive, let text = Self.filter(in: query) else { return [] }
         prune()
-        let terms = CommandCenterRanker.terms(text)
-        let matching = terms.isEmpty ? entries : entries.filter { entry in
+        var terms = CommandCenterRanker.terms(text)
+        var listed = entries
+        // `clip image` lists images. A type nothing matches is an ordinary word.
+        if let word = terms.first, case let typed = entries.filter({ $0.isType(word) }), !typed.isEmpty {
+            listed = typed
+            terms.removeFirst()
+        }
+        let matching = terms.isEmpty ? listed : listed.filter { entry in
             let folded = CommandCenterRanker.normalize(entry.text)
             return terms.allSatisfy(folded.contains)
         }
@@ -645,6 +837,7 @@ final class ClipboardService: ObservableObject {
     private func persist() {
         do {
             try file.write(entries)
+            file.pruneImages(keeping: Set(entries.map(\.id)).union(sealing))
         } catch {
             // The error never carries copied text.
             logger.error("clipboard history not saved: \(error.localizedDescription, privacy: .public)")
@@ -679,13 +872,15 @@ final class ClipboardModule: PortsideModule {
     static let moduleID = ModuleID("clipboard")!
     static let copyCommand = CommandID("clipboard.copy")!
     static let deleteCommand = CommandID("clipboard.delete")!
+    static let pasteCommand = CommandID("clipboard.paste")!
+    static let pinCommand = CommandID("clipboard.togglePin")!
     static let clearCommand = CommandID("clipboard.clear")!
     static let pauseCommand = CommandID("clipboard.pause")!
     static let resumeCommand = CommandID("clipboard.resume")!
 
     let id = ClipboardModule.moduleID
     let title = "Clipboard History"
-    let summary = "Find text you copied earlier: type clip. Encrypted on this Mac."
+    let summary = "Find what you copied earlier: type clip. Encrypted on this Mac."
     let fallback = "Copying and pasting work the same without it."
     let dependencies: [ModuleDependency] = [.module(CommandCenterModule.moduleID)]
 
@@ -706,6 +901,23 @@ final class ClipboardModule: PortsideModule {
                 }
             ),
             CommandDescriptor(
+                id: Self.pasteCommand, title: "Paste Clipboard Entry", symbolName: "arrow.down.doc", input: idInput,
+                unavailableReason: { MainActor.assumeIsolated { PasteService.unavailableReason } },
+                handler: { [service] input in
+                    guard case .string(let raw) = input, let id = UUID(uuidString: raw) else { return .failure(CommandFailure(reason: "No entry given.")) }
+                    let copied = service.copy(id)
+                    if case .success = copied { PasteService.pasteSoon() }
+                    return copied
+                }
+            ),
+            CommandDescriptor(
+                id: Self.pinCommand, title: "Pin Clipboard Entry", symbolName: "pin", input: idInput,
+                handler: { [service] input in
+                    guard case .string(let raw) = input, let id = UUID(uuidString: raw) else { return .failure(CommandFailure(reason: "No entry given.")) }
+                    return service.togglePin(id)
+                }
+            ),
+            CommandDescriptor(
                 id: Self.deleteCommand, title: "Delete Clipboard Entry", symbolName: "trash", input: idInput,
                 handler: { [service] input in
                     guard case .string(let raw) = input, let id = UUID(uuidString: raw) else { return .failure(CommandFailure(reason: "No entry given.")) }
@@ -714,6 +926,7 @@ final class ClipboardModule: PortsideModule {
             ),
             CommandDescriptor(
                 id: Self.clearCommand, title: "Clear Clipboard History", keywords: ["clipboard", "history", "delete"], symbolName: "trash",
+                confirmation: { "Delete all saved clipboard history?" },
                 unavailableReason: { [service] in service.unavailableReason },
                 handler: { [service] _ in
                     service.clear()

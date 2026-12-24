@@ -156,6 +156,8 @@ final class SnippetsTests: XCTestCase {
 
     func testCopyCommandPutsTheExactTextOnlyForASavedID() async throws {
         var copied: [String] = []
+        // `{date}` and the rest are filled in when copied; see CommandCenterToolsTests.
+        let samples = samples.map { $0.replacingOccurrences(of: "{date}", with: "{other}") }
         for text in samples {
             let snippet = Snippet(name: "s", text: text)
             let descriptor = try command([snippet]) { copied.append($0) }
@@ -186,7 +188,7 @@ final class SnippetsTests: XCTestCase {
         let result = await registry.execute(CommandCenterModule.copySnippetCommand, input: .string(snippet.id.uuidString))
         XCTAssertEqual(result, .success(nil))
         XCTAssertEqual(copied, ["multi\nline 🚀"])
-        let tooLong = await registry.execute(CommandCenterModule.copySnippetCommand, input: .string(String(repeating: "a", count: 40)))
+        let tooLong = await registry.execute(CommandCenterModule.copySnippetCommand, input: .string(String(repeating: "a", count: 5000)))
         if case .invalidInput = tooLong {} else { XCTFail("schema caps the input") }
     }
 

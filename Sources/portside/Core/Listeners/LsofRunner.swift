@@ -8,6 +8,8 @@ struct LsofInvocation: Equatable, Sendable {
     let arguments: [String]
     /// The child's whole environment. Nothing is inherited.
     let environment: [String: String]
+    /// nil keeps Portside's own.
+    var currentDirectoryURL: URL?
 
     static let executablePath = "/usr/sbin/lsof"
 
@@ -132,6 +134,7 @@ private final class LsofExecution: @unchecked Sendable {
         process.executableURL = invocation.executableURL
         process.arguments = invocation.arguments
         process.environment = invocation.environment
+        if let folder = invocation.currentDirectoryURL { process.currentDirectoryURL = folder }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = out
         process.standardError = err

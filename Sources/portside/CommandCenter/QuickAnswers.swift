@@ -9,6 +9,12 @@ import Foundation
 struct QuickAnswers {
     var locale: Locale = .current
     var emoji: EmojiIndex = .shared
+    /// What one unit of a currency is in another, or why that is not known.
+    var rate: @MainActor (String, String) -> Result<Double, CommandFailure> = { _, _ in
+        .failure(CommandFailure(reason: "Turn on Currency Rates in Settings > Command Center."))
+    }
+    var definition: @MainActor (String) -> String? = DictionaryAnswer.definition
+    var now: @MainActor () -> Date = Date.init
 
     func items(query: String, copy: CommandDescriptor?) -> [CommandCenterItem] {
         let reason = copy.map { $0.unavailableReason() } ?? "This build cannot copy."
@@ -18,7 +24,43 @@ struct QuickAnswers {
                 emojiItem(entry, order: order, key: key, reason: reason)
             }
         }
+        if let word = DictionaryAnswer.word(in: query) {
+            return definition(word).map { [definitionItem(word, text: $0, key: key, reason: reason)] } ?? []
+        }
+        if let answer = UnitConverter.answer(query, locale: locale, rate: { rate($0, $1) })
+            ?? DateAnswers.answer(query, now: now(), locale: locale) {
+            return [workedItem(answer, key: key, reason: reason)]
+        }
         return calculatorItem(query, key: key, reason: reason).map { [$0] } ?? []
+    }
+
+    private func workedItem(_ answer: WorkedAnswer, key: String, reason: String?) -> CommandCenterItem {
+        var item = CommandCenterItem(
+            id: .calculation, kind: .calculation, title: answer.output, subtitle: answer.kind,
+            symbolName: "equal.square", keywords: [], unavailableReason: answer.problem ?? reason,
+            invocation: CommandInvocation(command: CommandCenterModule.copyTextCommand, input: .string(answer.copy)),
+            primaryTitle: "Copy Result", copyValue: answer.copy, copyTitle: "Copy Result"
+        )
+        item.answers = key
+        if answer.problem == nil {
+            item.card = CommandCenterCard(input: answer.input, output: answer.output)
+            item.paste = CommandInvocation(command: CommandCenterModule.pasteTextCommand, input: .string(answer.copy))
+        }
+        return item
+    }
+
+    private func definitionItem(_ word: String, text: String, key: String, reason: String?) -> CommandCenterItem {
+        let short = String(text.prefix(CommandCenterModule.copyLimit))
+        var item = CommandCenterItem(
+            id: .session("define", word.lowercased()), kind: .definition, title: word, subtitle: "Dictionary",
+            symbolName: "character.book.closed", keywords: [], unavailableReason: reason,
+            invocation: CommandInvocation(command: CommandCenterModule.copyTextCommand, input: .string(short)),
+            primaryTitle: "Copy Definition", copyValue: short, copyTitle: "Copy Definition"
+        )
+        item.answers = key
+        item.detail = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        item.facts = [CommandCenterFact(label: "Definition", value: short)]
+        return item
     }
 
     private func calculatorItem(_ query: String, key: String, reason: String?) -> CommandCenterItem? {
@@ -47,7 +89,10 @@ struct QuickAnswers {
             invocation: invocation, primaryTitle: "Copy Result", copyValue: copyValue, copyTitle: "Copy Result"
         )
         item.answers = key
-        if problem == nil { item.card = CommandCenterCard(input: Self.prettify(query), output: title) }
+        if problem == nil {
+            item.card = CommandCenterCard(input: Self.prettify(query), output: title)
+            item.paste = CommandInvocation(command: CommandCenterModule.pasteTextCommand, input: .string(copyValue))
+        }
         return item
     }
 
@@ -68,6 +113,7 @@ struct QuickAnswers {
             primaryTitle: "Copy Emoji", copyValue: entry.character, copyTitle: "Copy Emoji"
         )
         item.glyph = entry.character
+        item.paste = CommandInvocation(command: CommandCenterModule.pasteTextCommand, input: .string(entry.character))
         item.answers = key
         item.answerOrder = order
         return item

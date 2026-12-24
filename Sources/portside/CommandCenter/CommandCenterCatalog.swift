@@ -7,6 +7,8 @@ struct CommandCenterApp: Equatable, Sendable {
     let path: String
     let bundleIdentifier: String?
     let name: String
+    /// The running instance, nil for one found on disk.
+    var pid: pid_t?
 
     var resultID: CommandCenterResultID { .application(bundleIdentifier: bundleIdentifier, path: path) }
 
@@ -20,6 +22,7 @@ struct CommandCenterApp: Equatable, Sendable {
         guard let url = app.bundleURL else { return nil }
         let fallback = url.deletingPathExtension().lastPathComponent
         self.init(path: url.path, bundleIdentifier: app.bundleIdentifier, name: app.localizedName ?? fallback)
+        pid = app.processIdentifier
     }
 }
 
@@ -47,6 +50,14 @@ struct CommandCenterSources {
     /// Apps that can open a file path, for Open With. Empty adds no such actions.
     /// Clipboard history rows for `clip` queries; nil adds none.
     var clipboard: ClipboardService?
+    /// Windows, menus, events, scripts: see `CommandCenterProvider`.
+    var providers: [any CommandCenterProvider] = []
+    /// Favorites, aliases, shortcuts, hidden rows; nil applies none.
+    var personal: CommandCenterPersonalStore?
+    /// The app a paste goes to, by name.
+    var frontmostApp: @MainActor () -> String? = { nil }
+    /// The Dock's or menu bar's look, as chosen; nil for system glass.
+    var look: @MainActor () -> DockLook? = { nil }
     var openWithApps: @MainActor (String) -> [URL] = { _ in [] }
 }
 
@@ -73,13 +84,20 @@ enum CommandCenterCatalog {
         items += applicationItems(
             installed: sources.applications?.apps ?? [],
             running: sources.runningApps(),
-            open: registry.descriptor(for: CommandCenterModule.openAppCommand)
+            open: registry.descriptor(for: CommandCenterModule.openAppCommand),
+            offersAppActions: registry.descriptor(for: SystemCommands.quitApp) != nil
         )
         items += serverItems(sources.servers, registry: registry, moduleTitle: moduleTitle, answering: answer(sources.portLookup))
         if let lookup = lookupItem(sources.portLookup, store: sources.servers, refresh: registry.descriptor(for: LocalServersModule.refreshCommand)) {
             items.append(lookup)
         }
         items += sources.quickAnswers?.items(query: query, copy: registry.descriptor(for: CommandCenterModule.copyTextCommand)) ?? []
+        for provider in sources.providers { items += provider.items(query: query, registry: registry) }
+        if let personal = sources.personal?.value {
+            items += [SystemCommands.volumeItem(registry)] + SystemPanes.items(registry) + toolItems(sources, registry: registry)
+            items += fallbackItems(personal.webSearch, links: sources.quicklinks(), registry: registry)
+            items = personalized(personal.applied(to: items), personal: personal, app: sources.frontmostApp(), registry: registry)
+        }
         guard let history = sources.history, !history.isEmpty else { return items }
         let now = sources.now()
         return items.map { item in
@@ -93,15 +111,91 @@ enum CommandCenterCatalog {
     /// a quicklink) are reached through their own rows instead.
     static func commandItems(_ descriptors: [CommandDescriptor], moduleTitle: (String) -> String?) -> [CommandCenterItem] {
         descriptors.filter { $0.input == .none }.map { descriptor in
-            CommandCenterItem(
+            var item = CommandCenterItem(
                 id: descriptor.id,
                 title: descriptor.title,
-                subtitle: moduleTitle(descriptor.id.namespace) ?? descriptor.id.namespace,
+                subtitle: descriptor.group ?? moduleTitle(descriptor.id.namespace) ?? descriptor.id.namespace,
                 symbolName: descriptor.symbolName,
                 keywords: descriptor.keywords,
                 unavailableReason: descriptor.unavailableReason(),
                 permissions: descriptor.requiredPermissions.map(\.description)
             )
+            item.invocation.confirmation = descriptor.confirmation()
+            return item
+        }
+    }
+
+    /// Rows that start a tool by typing its first word.
+    private static func toolItems(_ sources: CommandCenterSources, registry: CommandRegistry) -> [CommandCenterItem] {
+        var items = [
+            CommandCenterItem.tool("emoji", title: "Search Emoji", symbol: "face.smiling", keywords: ["symbols", "smiley"], types: "emoji",
+                                   reason: registry.reason(CommandCenterModule.copyTextCommand)),
+            CommandCenterItem.tool("define", title: "Define Word", symbol: "character.book.closed", keywords: ["dictionary", "meaning"], types: "define",
+                                   reason: registry.reason(CommandCenterModule.copyTextCommand)),
+        ]
+        func add(_ command: CommandID, _ item: (String?) -> CommandCenterItem) {
+            // One that is off is left out, not listed as broken.
+            if registry.descriptor(for: command) != nil, registry.reason(command) == nil { items.append(item(nil)) }
+        }
+        add(ClipboardModule.copyCommand) { .tool("clipboard", title: "Clipboard History", symbol: "doc.on.clipboard", keywords: ["paste", "copied"], types: "clip", reason: $0) }
+        add(OpenWindowsModule.focusCommand) { .tool("windows", title: "Switch Windows", symbol: "macwindow.on.rectangle", keywords: ["open windows"], types: "window", reason: $0) }
+        add(MenuCommandsModule.pressCommand) { .tool("menus", title: "Search App Menus", symbol: "filemenu.and.selection", keywords: ["menu items"], types: "menu", reason: $0) }
+        add(ScheduleModule.openCommand) { .tool("schedule", title: "My Schedule", symbol: "calendar", keywords: ["calendar", "agenda"], types: "schedule", reason: $0) }
+        return items
+    }
+
+    /// Offered last for any query: the web, then up to three quicklinks that
+    /// take one. Nothing leaves the Mac until one is picked.
+    static func fallbackItems(_ engine: WebSearchEngine, links: [Quicklink], registry: CommandRegistry) -> [CommandCenterItem] {
+        func row(_ key: String, _ title: String, _ invocation: CommandInvocation, order: Int, reason: String?) -> CommandCenterItem {
+            var item = CommandCenterItem(id: .session("web", key), kind: .webSearch, title: title, subtitle: "Web", symbolName: "globe", unavailableReason: reason,
+                                         invocation: invocation, primaryTitle: "Search", copyValue: "", copyTitle: "Copy")
+            item.isFallback = true
+            item.answerOrder = order
+            item.argument = CommandCenterArgument(title: "\(title) for “{text}”", prompt: "")
+            return item
+        }
+        var items: [CommandCenterItem] = []
+        if engine != .off {
+            items.append(row(engine.rawValue, "Search \(engine.title)", CommandInvocation(command: CommandCenterModule.webSearchCommand, input: .string(engine.rawValue)),
+                             order: 0, reason: registry.reason(CommandCenterModule.webSearchCommand)))
+        }
+        for (index, link) in links.filter({ QuicklinkTemplate.takesQuery($0.url) }).prefix(3).enumerated() {
+            guard case .success = QuicklinkTemplate.validate(link.url) else { continue }
+            items.append(row(link.id.uuidString, "Search \(link.title)", CommandInvocation(command: CommandCenterModule.openQuicklinkCommand, input: .string(link.id.uuidString)),
+                             order: index + 1, reason: registry.reason(CommandCenterModule.openQuicklinkCommand)))
+        }
+        return items
+    }
+
+    /// Paste and favorite actions, added once the rows are final.
+    private static func personalized(_ items: [CommandCenterItem], personal: CommandCenterPersonal, app: String?, registry: CommandRegistry) -> [CommandCenterItem] {
+        let canPersonalize = registry.descriptor(for: CommandCenterModule.favoriteCommand) != nil
+        let canPaste = registry.descriptor(for: CommandCenterModule.pasteTextCommand) != nil
+        let pastes = personal.returnPastes && PasteService.unavailableReason == nil
+        let pasteTitle = app.map { "Paste in \($0)" } ?? "Paste"
+        return items.map { item in
+            var item = item
+            if canPaste, let paste = item.paste, item.unavailableReason == nil {
+                if pastes {
+                    item.moreActions.insert(CommandCenterItemAction(title: item.primaryTitle, symbolName: "doc.on.doc", invocation: item.invocation, shortcut: "⌘⇧C"), at: 0)
+                    item.invocation = paste
+                    item.primaryTitle = pasteTitle
+                } else {
+                    item.moreActions.insert(CommandCenterItemAction(title: pasteTitle, symbolName: "arrow.down.doc", invocation: paste, shortcut: "⌘⇧V"), at: 0)
+                }
+            }
+            guard canPersonalize, !item.kind.isSession else { return item }
+            let id = CommandInput.string(item.id.rawValue)
+            item.moreActions += [
+                CommandCenterItemAction(title: item.favoriteOrder == nil ? "Add to Favorites" : "Remove from Favorites", symbolName: item.favoriteOrder == nil ? "star" : "star.slash",
+                                        invocation: CommandInvocation(command: CommandCenterModule.favoriteCommand, input: id, staysOpen: true), shortcut: "⌘D"),
+                CommandCenterItemAction(title: "Set Alias or Shortcut…", symbolName: "keyboard",
+                                        invocation: CommandInvocation(command: CommandCenterModule.customizeCommand, input: .string(item.title)), shortcut: "⌘,"),
+                CommandCenterItemAction(title: "Hide from Results", symbolName: "eye.slash",
+                                        invocation: CommandInvocation(command: CommandCenterModule.hideCommand, input: id, staysOpen: true)),
+            ]
+            return item
         }
     }
 
@@ -130,11 +224,11 @@ enum CommandCenterCatalog {
         return links.map { link in
             var problem: String?
             var host: [String] = []
-            switch QuicklinkURL.validate(link.url) {
+            switch QuicklinkTemplate.validate(link.url) {
             case .success(let url): host = url.host.map { [$0] } ?? []
             case .failure(let error): problem = error.message
             }
-            return CommandCenterItem(
+            var item = CommandCenterItem(
                 id: .quicklink(link.id),
                 kind: .quicklink,
                 title: link.title,
@@ -147,6 +241,10 @@ enum CommandCenterCatalog {
                 copyValue: link.url,
                 copyTitle: "Copy URL"
             )
+            if problem == nil, QuicklinkTemplate.takesQuery(link.url) {
+                item.argument = CommandCenterArgument(title: "\(link.title): {text}", prompt: "Type what to look for, then press Return.")
+            }
+            return item
         }
     }
 
@@ -175,16 +273,39 @@ enum CommandCenterCatalog {
             item.detail = "\(formatter.localizedString(for: entry.date, relativeTo: now)) · \(entry.text.count) characters"
             item.answers = key
             item.answerOrder = order
+            item.paste = CommandInvocation(command: ClipboardModule.pasteCommand, input: .string(entry.id.uuidString))
+            switch entry.kind {
+            case .text:
+                item.preview = .text(String(entry.text.prefix(5000)))
+                if ColorText.parse(entry.text) != nil {
+                    item.swatch = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else if entry.link != nil {
+                    item.symbolName = "link"
+                }
+            case .image:
+                item.symbolName = "photo"
+                item.preview = .clipboardImage(entry.id)
+                item.detail = formatter.localizedString(for: entry.date, relativeTo: now)
+            case .files:
+                item.symbolName = "doc"
+                item.iconPath = entry.files.first
+                item.preview = .files(entry.files)
+                item.detail = formatter.localizedString(for: entry.date, relativeTo: now)
+            }
+            if entry.pinned { item.subtitle = "Pinned" }
             item.facts = [
-                CommandCenterFact(label: "Kind", value: "Copied text"),
+                CommandCenterFact(label: "Kind", value: entry.kind.title),
                 CommandCenterFact(label: "Copied", value: entry.date.formatted(date: .abbreviated, time: .standard)),
                 CommandCenterFact(label: "Length", value: "\(entry.text.count) characters"),
                 CommandCenterFact(label: "Text", value: String(entry.text.prefix(1000)) + (entry.text.count > 1000 ? "…" : "")),
             ]
             if unavailableReason(delete) == nil {
                 item.moreActions = [CommandCenterItemAction(
+                    title: entry.pinned ? "Unpin" : "Pin", symbolName: entry.pinned ? "pin.slash" : "pin",
+                    invocation: CommandInvocation(command: ClipboardModule.pinCommand, input: .string(entry.id.uuidString), staysOpen: true), shortcut: "⌘⇧P"
+                ), CommandCenterItemAction(
                     title: "Delete from History", symbolName: "trash",
-                    invocation: CommandInvocation(command: ClipboardModule.deleteCommand, input: .string(entry.id.uuidString), staysOpen: true)
+                    invocation: CommandInvocation(command: ClipboardModule.deleteCommand, input: .string(entry.id.uuidString), staysOpen: true), shortcut: "⌘⇧X"
                 )]
             }
             return item
@@ -301,6 +422,11 @@ enum CommandCenterCatalog {
                 copyTitle: "Copy Snippet"
             )
             // The title already shows the first line when there is no name.
+            item.paste = CommandInvocation(command: CommandCenterModule.pasteSnippetCommand, input: .string(snippet.id.uuidString))
+            if !snippet.keyword.isEmpty { item.keywords.append(snippet.keyword) }
+            if SnippetTemplate.takesQuery(snippet.text) {
+                item.argument = CommandCenterArgument(title: "\(snippet.title): {text}", prompt: "Type the text to put in, then press Return.")
+            }
             item.detail = snippet.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : snippet.preview()
             item.facts = [
                 CommandCenterFact(label: "Kind", value: "Snippet"),
@@ -313,7 +439,7 @@ enum CommandCenterCatalog {
 
     /// Installed apps, marked when running, plus running apps the scan did
     /// not find (built elsewhere, on another volume). One row per result ID.
-    static func applicationItems(installed: [CommandCenterApp], running: [CommandCenterApp], open: CommandDescriptor?) -> [CommandCenterItem] {
+    static func applicationItems(installed: [CommandCenterApp], running: [CommandCenterApp], open: CommandDescriptor?, offersAppActions: Bool = false) -> [CommandCenterItem] {
         let reason = unavailableReason(open)
         var runningByID: [CommandCenterResultID: CommandCenterApp] = [:]
         for app in running where runningByID[app.resultID] == nil { runningByID[app.resultID] = app }
@@ -324,7 +450,7 @@ enum CommandCenterCatalog {
             let live = runningByID[app.resultID]
             let path = live?.path ?? app.path
             let fileName = URL(fileURLWithPath: app.path).deletingPathExtension().lastPathComponent
-            items.append(CommandCenterItem(
+            var item = CommandCenterItem(
                 id: app.resultID,
                 kind: .application,
                 title: app.name,
@@ -337,7 +463,13 @@ enum CommandCenterCatalog {
                 primaryTitle: live == nil ? "Open Application" : "Switch to App",
                 copyValue: app.bundleIdentifier ?? path,
                 copyTitle: app.bundleIdentifier == nil ? "Copy Path" : "Copy Bundle Identifier"
-            ))
+            )
+            if reason == nil, offersAppActions {
+                item.moreActions = [CommandCenterItemAction(title: "Show in Finder", symbolName: "folder",
+                                                            invocation: CommandInvocation(command: SystemCommands.revealApp, input: .string(path)), shortcut: CommandCenterItemAction.revealShortcut)]
+                if let pid = live?.pid, app.bundleIdentifier != "com.apple.finder" { item.moreActions += SystemCommands.appActions(pid: pid, name: app.name) }
+            }
+            items.append(item)
         }
         return items
     }
@@ -382,6 +514,8 @@ final class CommandCenterAppIndex {
             "/Applications", "/Applications/Utilities",
             "/System/Applications", "/System/Applications/Utilities",
             "/System/Library/CoreServices/Applications",
+            // Safari lives here; the one in /Applications is a hidden link.
+            "/System/Cryptexes/App/System/Applications",
         ].map { URL(fileURLWithPath: $0) } + [home.appendingPathComponent("Applications")]
     }
 

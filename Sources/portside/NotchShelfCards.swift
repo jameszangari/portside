@@ -454,7 +454,7 @@ struct NotchClipboardPage: View {
     }
 
     var body: some View {
-        let entries = searching ? Self.matches(service.entries, query: query) : Self.shown(service.entries)
+        let entries = searching ? Self.matches(service.textEntries, query: query) : Self.shown(service.textEntries)
         VStack(alignment: .leading, spacing: Self.spacing) {
             if searching {
                 searchField(first: entries.first)
@@ -473,7 +473,7 @@ struct NotchClipboardPage: View {
                 }
                 .frame(height: 22)
             }
-            if entries.isEmpty, searching, !service.entries.isEmpty {
+            if entries.isEmpty, searching, !service.textEntries.isEmpty {
                 Text("No copied text matches").foregroundStyle(.white.opacity(0.55))
                     .frame(maxWidth: .infinity).frame(height: 2 * Self.cardHeight)
             } else if entries.isEmpty {
@@ -501,7 +501,7 @@ struct NotchClipboardPage: View {
     /// long history keeps text, Search and Clear. Clear deletes every
     /// entry, not only the cards shown, so it asks first.
     private var header: some View {
-        let count = service.entries.count
+        let count = service.textEntries.count
         return HStack(spacing: 10) {
             if confirmClear {
                 Text("Clear all \(count) copied \(count == 1 ? "text" : "texts")? This cannot be undone.")

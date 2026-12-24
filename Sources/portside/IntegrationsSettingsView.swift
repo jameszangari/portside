@@ -70,7 +70,7 @@ struct ModuleRows: View {
     var symbols: [ModuleID: String] = [:]
 
     var body: some View {
-        ForEach(integrations.modules.filter { ids.contains($0.id) }) { row in
+        ForEach(ids.compactMap { id in integrations.modules.first { $0.id == id } }) { row in
             ModuleSettingsRow(row: row, symbol: symbols[row.id]) { integrations.setEnabled($0, for: row.id) }
         }
     }
@@ -84,6 +84,8 @@ struct OtherModulesSection: View {
         CommandCenterModule.moduleID, FilesModule.moduleID, ClipboardModule.moduleID,
         ShortcutsModule.moduleID, MenuBarModule.moduleID, LocalServersModule.moduleID,
         IntelligenceModule.moduleID, SwitcherModule.moduleID,
+        WindowManagerModule.moduleID, OpenWindowsModule.moduleID, MenuCommandsModule.moduleID,
+        ScheduleModule.moduleID, ScriptCommandsModule.moduleID, CurrencyRatesModule.moduleID, SnippetKeywordsModule.moduleID,
         MenuBarShelfModule.moduleID, MenuBarLayoutModule.moduleID, MenuBarReorderModule.moduleID,
     ]
 

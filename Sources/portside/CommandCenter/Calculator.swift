@@ -1,8 +1,9 @@
 import Foundation
 
 /// Restricted arithmetic for Command Center (P2-CMD-06). A hand written
-/// recursive descent parser over numbers, `+ - * / ^`, unary signs and
-/// parentheses. It never hands text to `NSExpression`, a shell or a script
+/// recursive descent parser over numbers, `+ - * / ^`, unary signs,
+/// parentheses, percentages (`80 + 15%`, `20% of 90`), a fixed list of
+/// functions and the constants pi, tau and e. It never hands text to `NSExpression`, a shell or a script
 /// engine, so nothing a person types can run as code.
 enum ArithmeticCalculator {
     enum Failure: Error, Equatable {
@@ -10,12 +11,15 @@ enum ArithmeticCalculator {
         case syntax
         case divideByZero
         case overflow
+        /// A real answer does not exist (`sqrt(-1)`).
+        case undefined
 
         var message: String? {
             switch self {
             case .syntax: return nil
             case .divideByZero: return "Cannot divide by zero."
             case .overflow: return "The result is too large to show."
+            case .undefined: return "That has no answer."
             }
         }
     }
@@ -76,6 +80,16 @@ enum ArithmeticCalculator {
         private var depth = 0
         private var operations = 0
         private var failure: Failure?
+        /// The last term was a bare percentage, so `80 + 15%` adds 15% of 80.
+        private var isPercent = false
+
+        /// Angles are radians, as in most calculators' default.
+        private static let functions: [String: (Double) -> Double] = [
+            "sqrt": { $0.squareRoot() }, "cbrt": { cbrt($0) }, "abs": { abs($0) }, "round": { $0.rounded() },
+            "floor": { floor($0) }, "ceil": { ceil($0) }, "ln": { log($0) }, "log": { log10($0) }, "exp": { exp($0) },
+            "sin": { sin($0) }, "cos": { cos($0) }, "tan": { tan($0) }, "asin": { asin($0) }, "acos": { acos($0) }, "atan": { atan($0) },
+        ]
+        private static let constants: [String: Double] = ["pi": .pi, "π": .pi, "tau": 2 * .pi, "e": M_E]
 
         init(text: String, decimalMarks: Set<Character>) {
             var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -108,7 +122,9 @@ enum ArithmeticCalculator {
         private mutating func expression() -> Double? {
             guard var value = term() else { return nil }
             while let op = take(["+", "-", "−"]) {
-                guard let rhs = term() else { return nil }
+                guard let raw = term() else { return nil }
+                let rhs = isPercent ? value * raw : raw
+                isPercent = false
                 operations += 1
                 value = op == "+" ? value + rhs : value - rhs
             }
@@ -116,9 +132,11 @@ enum ArithmeticCalculator {
         }
 
         private mutating func term() -> Double? {
+            isPercent = false
             guard var value = unary() else { return nil }
-            while let op = take(["*", "×", "/", "÷"]) {
+            while let op = take(["*", "×", "/", "÷"]) ?? (takeWord("of") ? "*" : nil) {
                 guard let rhs = unary() else { return nil }
+                isPercent = false
                 operations += 1
                 if op == "/" || op == "÷" {
                     guard rhs != 0 else {
@@ -143,9 +161,27 @@ enum ArithmeticCalculator {
             return power()
         }
 
+        /// Letters from here on, lowercased, without moving past them.
+        private func word() -> String {
+            String(chars[index...].prefix { $0.isLetter }).lowercased()
+        }
+
+        private mutating func takeWord(_ expected: String) -> Bool {
+            skipSpaces()
+            guard index < chars.count, word() == expected else { return false }
+            index += expected.count
+            return true
+        }
+
         /// Right associative, and the exponent may carry a sign: `2^-1`.
         private mutating func power() -> Double? {
-            guard let base = primary() else { return nil }
+            guard var base = primary() else { return nil }
+            if take(["%"]) != nil {
+                base /= 100
+                operations += 1
+                isPercent = true
+                return base
+            }
             guard take(["^"]) != nil else { return base }
             depth += 1
             defer { depth -= 1 }
@@ -172,6 +208,18 @@ enum ArithmeticCalculator {
                 defer { depth -= 1 }
                 guard depth <= ArithmeticCalculator.maxDepth, let value = expression(), take([")"]) != nil else { return nil }
                 operations += 1
+                return value
+            }
+            if chars[index].isLetter {
+                let name = word()
+                index += name.count
+                if let value = Self.constants[name] { return value }
+                guard let function = Self.functions[name], index < chars.count, chars[index] == "(", let argument = primary() else { return nil }
+                let value = function(argument)
+                guard !value.isNaN else {
+                    failure = .undefined
+                    return nil
+                }
                 return value
             }
             return number()

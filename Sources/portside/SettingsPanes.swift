@@ -13,6 +13,7 @@ struct CommandCenterSettings: View {
     @ObservedObject var integrations: IntegrationSettings
     @ObservedObject private var status = CommandCenterStatus.shared
     @ObservedObject private var switcherStatus = SwitcherStatus.shared
+    @ObservedObject private var personal = CommandCenterPersonalStore.shared
 
     /// Why the shortcut may not fire: a Portside or enabled macOS shortcut on
     /// the same keys, or macOS refusing the registration. Read only; nothing
@@ -32,7 +33,7 @@ struct CommandCenterSettings: View {
         Form {
             Section {
                 ModuleRows(integrations: integrations, ids: [CommandCenterModule.moduleID])
-                CommandCenterLauncherPreviewCard(shortcut: dockModel.commandCenterHotkey?.displayString)
+                CommandCenterLauncherPreviewCard(shortcut: dockModel.commandCenterHotkey?.displayString, look: look(personal.value.style))
                 HotkeyRecorderButton(
                     title: "Shortcut",
                     chord: dockModel.commandCenterHotkey,
@@ -50,21 +51,44 @@ struct CommandCenterSettings: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Things to try typing")
                     SettingsKeyHints(hints: [
-                        ("mail", "Opens an app"), ("12 * 8", "Works it out"),
-                        ("emoji heart", "Copies an emoji"), ("widgets", "Opens a setting"),
+                        ("mail", "Opens an app"), ("12% of 80", "Works it out"),
+                        ("5 mi in km", "Converts it"), ("time in tokyo", "Looks at the clock there"),
+                        ("define calm", "Looks it up"), ("emoji heart", "Copies an emoji"),
+                        ("volume 40", "Sets the volume"), ("lock", "Locks your Mac"),
+                        ("⌘K", "More to do with a result"), ("⌘D", "Keeps it at the top"),
                     ])
                 }
             }
 
             Section {
+                SettingsFold("Favorites, aliases and shortcuts", symbol: "star", summary: personalSummary) {
+                    CommandCenterPersonalRows(store: personal) { chord in portsideShortcuts.first { $0.chord == chord }?.name }
+                }
+                SettingsFold("Command Center style", symbol: "paintbrush", summary: personal.value.style.title) {
+                    SettingsChoiceCards(selection: Binding(get: { personal.value.style }, set: { personal.setStyle($0) }), choices: CommandCenterStyle.allCases.map { ($0, $0.title) }, columns: 3) {
+                        CommandCenterStylePicture(look: look($0))
+                    }
+                    Text(styleHelp).helperStyle()
+                }
+                SettingsFold("Return key and web search", symbol: "return", summary: returnSummary) {
+                    CommandCenterReturnRows(store: personal)
+                }
                 SettingsFold("What it can find", symbol: "magnifyingglass", summary: sourcesSummary) {
-                    Text("Apps, settings, commands, sums and emoji are always included. Add more here.").helperStyle()
+                    Text("Apps, settings, commands, sums, units and emoji are always included. Add more here.").helperStyle()
                     ModuleRows(integrations: integrations, ids: Self.sources, symbols: Self.sourceSymbols)
                 }
-                CommandCenterLibraryFolds(dockModel: dockModel, history: CommandCenterHistory.shared, snippets: SnippetStore.shared, files: FileIndexService.shared)
+                SettingsFold("Window layouts", symbol: "rectangle.split.2x1", summary: rowState(WindowManagerModule.moduleID)) {
+                    ModuleRows(integrations: integrations, ids: [WindowManagerModule.moduleID])
+                    WindowLayoutsGuide()
+                }
+                CommandCenterLibraryFolds(dockModel: dockModel, integrations: integrations, history: CommandCenterHistory.shared, snippets: SnippetStore.shared, files: FileIndexService.shared)
                 SettingsFold("Clipboard History", symbol: "doc.on.clipboard", summary: rowState(ClipboardModule.moduleID)) {
                     ModuleRows(integrations: integrations, ids: [ClipboardModule.moduleID])
                     ClipboardSettingsRows(service: ClipboardService.shared)
+                }
+                SettingsFold("Script commands", symbol: "terminal", summary: rowState(ScriptCommandsModule.moduleID)) {
+                    ModuleRows(integrations: integrations, ids: [ScriptCommandsModule.moduleID])
+                    ScriptCommandsRows(service: ScriptCommandsService.shared)
                 }
                 if let router = integrations.intelligence {
                     SettingsFold("Local AI", symbol: "cpu", summary: rowState(IntelligenceModule.moduleID)) {
@@ -79,9 +103,54 @@ struct CommandCenterSettings: View {
         .keepsIntegrationsCurrent(integrations)
     }
 
-    /// Clipboard History has its own fold.
-    static let sources = [FilesModule.moduleID, ShortcutsModule.moduleID, MenuBarModule.moduleID, LocalServersModule.moduleID]
+    private var styleHelp: String {
+        switch personal.value.style {
+        case .dock: return "Uses your Dock's background and corners, and changes with them."
+        case .menuBar where dockModel.menuBarTriggers.look.shape == .none:
+            return "Your menu bar has no shape, so there is no background to match. Pick one in Menu Bar > Look."
+        case .menuBar: return "Uses your menu bar's background and corners, and changes with them. A see-through color is blurred so results stay readable."
+        case .system: return "Plain macOS glass, whatever the Dock and menu bar look like."
+        }
+    }
+
+    private func look(_ style: CommandCenterStyle) -> DockLook? {
+        style.look(dock: dockModel.look, menuBar: dockModel.menuBarTriggers.look)
+    }
+
+    private var returnSummary: String {
+        let value = personal.value
+        let search = value.webSearch == .off ? "web search off" : "web search with \(value.webSearch.title)"
+        return (value.returnPastes ? "Return pastes" : "Return copies") + ", " + search
+    }
+
+    private var personalSummary: String {
+        let value = personal.value
+        let counts: [(count: Int, one: String, many: String)] = [
+            (value.favorites.count, "favorite", "favorites"), (value.aliases.count, "alias", "aliases"),
+            (value.hotkeys.count, "shortcut", "shortcuts"), (value.hidden.count, "hidden", "hidden"),
+        ]
+        let parts: [String] = counts.filter { $0.count > 0 }.map { "\($0.count) " + ($0.count == 1 ? $0.one : $0.many) }
+        return parts.isEmpty ? "Pin, rename, or give anything its own keys" : parts.joined(separator: ", ")
+    }
+
+    private var portsideShortcuts: [(name: String, chord: HotkeyChord?)] {
+        [
+            ("Command Center", dockModel.commandCenterHotkey),
+            ("Open Settings", dockModel.settingsHotkey),
+            ("dock hiding", .dockHiding),
+            ("App Switcher", switcherStatus.isEnabled ? dockModel.switcherHotkey : nil),
+        ]
+    }
+
+    /// Clipboard History, Window Layouts, Script Commands and Snippet
+    /// Keywords have their own places.
+    static let sources = [
+        OpenWindowsModule.moduleID, MenuCommandsModule.moduleID, ScheduleModule.moduleID, FilesModule.moduleID,
+        ShortcutsModule.moduleID, MenuBarModule.moduleID, CurrencyRatesModule.moduleID, LocalServersModule.moduleID,
+    ]
     private static let sourceSymbols: [ModuleID: String] = [
+        OpenWindowsModule.moduleID: "macwindow", MenuCommandsModule.moduleID: "filemenu.and.selection",
+        ScheduleModule.moduleID: "calendar", CurrencyRatesModule.moduleID: "dollarsign.arrow.circlepath",
         FilesModule.moduleID: "doc", ShortcutsModule.moduleID: "square.2.layers.3d",
         MenuBarModule.moduleID: "menubar.rectangle", LocalServersModule.moduleID: "server.rack",
     ]

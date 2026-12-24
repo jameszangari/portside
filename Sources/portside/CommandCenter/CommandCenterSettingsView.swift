@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// not pass `QuicklinkURL` is kept and says why, here and in its row.
 struct CommandCenterLibraryFolds: View {
     @ObservedObject var dockModel: DockModel
+    @ObservedObject var integrations: IntegrationSettings
     @ObservedObject var history: CommandCenterHistory
     @ObservedObject var snippets: SnippetStore
     @ObservedObject var files: FileIndexService
@@ -14,7 +15,7 @@ struct CommandCenterLibraryFolds: View {
 
     var body: some View {
         SettingsFold("Quicklinks", symbol: "link", summary: count(dockModel.commandCenterQuicklinks.count, "link", none: "Open a web page by a name you give it")) {
-            Text("Give a web or email link a name, then type the name to open it.").helperStyle()
+            Text("Give a web or email link a name, then type the name to open it. Put `{query}` in a link to type what goes there: https://example.com/search?q={query}. `{clipboard}` puts in what you last copied.").helperStyle()
             ForEach(dockModel.commandCenterQuicklinks) { link in
                 QuicklinkRow(link: link, dockModel: dockModel)
             }
@@ -23,11 +24,18 @@ struct CommandCenterLibraryFolds: View {
         }
         SettingsFold("Snippets", symbol: "text.quote", summary: count(snippets.snippets.count, "snippet", none: "Text you use often, ready to copy")) {
             Text("Save text you use often. Type its name to copy it. Kept only on this Mac.").helperStyle()
+            ModuleRows(integrations: integrations, ids: [SnippetKeywordsModule.moduleID])
             ForEach(snippets.snippets) { snippet in
                 SnippetRow(snippet: snippet, store: snippets)
             }
             Button("Add Snippet") { snippets.add() }
                 .disabled(snippets.isFull)
+            if !snippets.snippets.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Filled in for you")
+                    SettingsKeyHints(hints: SnippetTemplate.placeholders.map { ($0.token, $0.meaning) })
+                }
+            }
         }
         SettingsFold("Searchable folders", symbol: "folder.badge.questionmark", summary: count(files.roots.count, "folder", none: "Choose where to look for files")) {
             Text("Only file names inside these folders are searched, never what is in the files.").helperStyle()
@@ -91,7 +99,7 @@ private struct QuicklinkRow: View {
     @ObservedObject var dockModel: DockModel
 
     private var problem: String? {
-        if case .failure(let problem) = QuicklinkURL.validate(link.url) { return problem.message }
+        if case .failure(let problem) = QuicklinkTemplate.validate(link.url) { return problem.message }
         return nil
     }
 
@@ -141,6 +149,10 @@ private struct SnippetRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 SettingsTextField("Snippet name", text: binding(\.name))
+                TextField("Snippet keyword", text: binding(\.keyword), prompt: Text("Keyword, like ;sig"))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 140)
+                    .help("With Snippet Keywords on, typing this in any app puts the text in its place")
                 Button {
                     store.remove(id: snippet.id)
                 } label: {
@@ -212,7 +224,11 @@ struct ClipboardSettingsRows: View {
         Group {
             Toggle("Pause for now", isOn: Binding(get: { service.prefs.paused }, set: { service.setPaused($0) }))
                 .disabled(!service.isActive)
-            Picker("Keep copied text for", selection: Binding(get: { service.prefs.expiryHours }, set: { service.setExpiry(hours: $0) })) {
+            Toggle(isOn: Binding(get: { service.prefs.keepsMedia }, set: { service.setKeepsMedia($0) })) {
+                Text("Keep images and files too")
+                Text("Copied images are kept, encrypted. For copied files only their place on disk is kept.").helperStyle()
+            }
+            Picker("Keep what I copy for", selection: Binding(get: { service.prefs.expiryHours }, set: { service.setExpiry(hours: $0) })) {
                 ForEach(ClipboardPrefs.expiryChoices, id: \.self) { Text(Self.expiryTitles[$0] ?? "\($0) hours").tag($0) }
             }
             ForEach(service.prefs.excludedApps, id: \.self) { bundleID in
@@ -243,7 +259,7 @@ struct ClipboardSettingsRows: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
             }
-            Text("Text only, encrypted on this Mac and never sent anywhere. Password managers and text apps mark as secret are skipped, but Portside can't recognize every secret: pause it or skip an app when that matters. Turning it off keeps what was saved until it expires or you clear it.").helperStyle()
+            Text("Encrypted on this Mac and never sent anywhere. Password managers and text apps mark as secret are skipped, but Portside can't recognize every secret: pause it or skip an app when that matters. Turning it off keeps what was saved until it expires or you clear it.").helperStyle()
         }
         .confirmationDialog("Clear all clipboard history?", isPresented: $confirmClear) {
             Button("Clear History", role: .destructive) { service.clear() }

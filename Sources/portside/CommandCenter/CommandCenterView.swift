@@ -9,6 +9,8 @@ struct CommandCenterView: View {
     @ObservedObject var center: CommandCenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private var state: CommandCenterState { center.state }
 
     var body: some View {
@@ -20,18 +22,19 @@ struct CommandCenterView: View {
             footer
         }
         .frame(width: CommandCenterLayout.width)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: CommandCenterLayout.cornerRadius, style: .continuous))
+        .modifier(CommandCenterBackground(look: center.look))
         // Drawn over the glass, not as part of its content, so opening the
         // Action Panel does not change how the window's glass reads.
         .overlay(alignment: .bottomTrailing) {
             if state.actionPanel != nil {
                 // Capped 8 pt under the header so it never covers the search
                 // field; a long action list scrolls instead of growing the window.
-                CommandCenterActionPanel(center: center)
+                CommandCenterActionPanel(center: center, hover: center.hover)
                     .padding(.top, 60)
                     .padding(.trailing, 10)
                     .padding(.bottom, 40)
                     .frame(maxHeight: .infinity, alignment: .bottomTrailing)
+                    .environment(\.colorScheme, center.look?.contentScheme ?? colorScheme)
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.98, anchor: .bottomTrailing)))
             }
         }
@@ -50,7 +53,7 @@ struct CommandCenterView: View {
     /// A soft shadow outside the glass only: drawn from a shape whose own
     /// area is cut away, so it never darkens the translucent panel.
     private var shadow: some View {
-        let shape = RoundedRectangle(cornerRadius: CommandCenterLayout.cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: CommandCenterBackground.cornerRadius(center.look), style: .continuous)
         return shape
             .fill(.black)
             .shadow(color: .black.opacity(0.45), radius: 22, y: 10)
@@ -70,13 +73,9 @@ struct CommandCenterView: View {
     @ViewBuilder private var header: some View {
         HStack(spacing: 10) {
             if let screen = state.stack.last {
-                Button { center.send(.back) } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
+                CommandCenterBarButton(hover: center.hover, id: "back", action: { center.send(.back) }) {
+                    Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold))
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("Back")
                 Text(state.item(screen.itemID)?.title ?? "")
                     .font(.system(size: 17, weight: .medium))
@@ -88,7 +87,7 @@ struct CommandCenterView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 CommandCenterTextField(
-                    placeholder: "Search apps, commands and Settings",
+                    placeholder: "Search or type a calculation",
                     text: state.query,
                     fontSize: 19,
                     onChange: { center.send(.query($0)) },
@@ -112,7 +111,8 @@ struct CommandCenterView: View {
             switch screen {
             case .details(let id):
                 CommandCenterDetails(item: state.item(id))
-                    .frame(minHeight: Self.minContentHeight, alignment: .top)
+                    .frame(minHeight: Self.minContentHeight, maxHeight: Self.previewHeight, alignment: .top)
+                    .fixedSize(horizontal: false, vertical: true)
             case .preview(let id):
                 CommandCenterPreview(result: center.previewURL(for: id))
                     .frame(height: Self.previewHeight)
@@ -129,23 +129,57 @@ struct CommandCenterView: View {
     /// Tall enough for a short Action Panel to fit above the footer.
     private static let minContentHeight: CGFloat = 176
     private static let previewHeight: CGFloat = 340
+    private static let sidePreviewWidth: CGFloat = 300
 
     private var results: some View {
         let rows = min(max(state.results.count, 1), CommandCenterLayout.visibleRows)
         // A card row is taller; count the first rows that fit.
         let shown = state.results.prefix(rows).reduce(CGFloat(0)) { $0 + ($1.card == nil ? CommandCenterLayout.rowHeight : CommandCenterLayout.cardHeight) }
-        let height = max(shown + 12, Self.minContentHeight)
+        let height = state.selectedItem?.preview == nil ? max(shown + 12, Self.minContentHeight) : Self.previewHeight
+        return HStack(spacing: 0) {
+            list(height: height)
+            // The whole of what is selected, beside the list that shortens it.
+            if let item = state.selectedItem, let preview = item.preview {
+                Divider()
+                CommandCenterSidePreview(item: item, content: preview, center: center)
+                    .frame(width: Self.sidePreviewWidth, height: height)
+            }
+        }
+    }
+
+    private func list(height: CGFloat) -> some View {
+        // Before you type, the list is in sections; a search is one ranked list.
+        let sections = state.query.trimmingCharacters(in: .whitespaces).isEmpty
+        var starts: [CommandCenterResultID: String] = [:]
+        if sections {
+            var last: CommandCenterSection?
+            for item in state.results {
+                let section = CommandCenterSection.of(item)
+                if section != last { starts[item.id] = section.title }
+                last = section
+            }
+        }
+        let titled = starts
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(state.results) { item in
+                        if let title = titled[item.id] {
+                            Text(title)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .frame(height: 24, alignment: .bottomLeading)
+                                .padding(.bottom, 3)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         if let card = item.card {
-                            CommandCenterCardRow(item: item, card: card, isSelected: item.id == state.selection) {
+                            CommandCenterCardRow(hover: center.hover, item: item, card: card, isSelected: item.id == state.selection) {
                                 center.send(.activate(item.id))
                             }
                             .id(item.id)
                         } else {
-                            CommandCenterRow(item: item, isSelected: item.id == state.selection) {
+                            CommandCenterRow(hover: center.hover, item: item, title: item.displayTitle(for: state.query), isSelected: item.id == state.selection) {
                                 center.send(.activate(item.id))
                             }
                             .id(item.id)
@@ -170,7 +204,7 @@ struct CommandCenterView: View {
         HStack(spacing: 8) {
             if let notice = state.notice {
                 Image(systemName: Self.symbol(notice.kind))
-                    .foregroundStyle(notice.kind == .canceled || notice.kind == .succeeded ? Color.secondary : Color.orange)
+                    .foregroundStyle([.canceled, .succeeded, .hint].contains(notice.kind) ? Color.secondary : Color.orange)
                     .accessibilityHidden(true)
                 Text(notice.message)
                     .lineLimit(1)
@@ -184,20 +218,36 @@ struct CommandCenterView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 12)
-            if let item = state.targetItem {
-                CommandCenterKeyHint(title: item.unavailableReason == nil ? item.primaryTitle : "Unavailable", keys: "↩")
-                    .opacity(item.unavailableReason == nil ? 1 : 0.5)
+            if state.pendingConfirmation != nil {
+                CommandCenterBarButton(hover: center.hover, id: "cancel", action: { center.send(.key(.escape)) }) {
+                    CommandCenterKeyHint(title: "Cancel", keys: "esc")
+                }
                 Divider().frame(height: 14)
-                Button { center.send(.toggleActions) } label: {
+                CommandCenterBarButton(hover: center.hover, id: "confirm", action: {
+                    // The second half of a double click is not a yes.
+                    guard NSApp.currentEvent?.type != .leftMouseUp || NSApp.currentEvent?.clickCount == 1 else { return }
+                    center.send(.confirm)
+                }) {
+                    CommandCenterKeyHint(title: "Confirm", keys: "↩")
+                }
+                .accessibilityLabel("Confirm")
+                .accessibilityHint(state.notice?.message ?? "")
+            } else if let item = state.targetItem {
+                CommandCenterBarButton(hover: center.hover, id: "primary", action: { center.send(.key(.return)) }) {
+                    CommandCenterKeyHint(title: item.unavailableReason == nil ? item.primaryTitle : "Unavailable", keys: "↩")
+                        .opacity(item.unavailableReason == nil ? 1 : 0.5)
+                }
+                Divider().frame(height: 14)
+                CommandCenterBarButton(hover: center.hover, id: "actions", action: { center.send(.toggleActions) }) {
                     CommandCenterKeyHint(title: "Actions", keys: "⌘K")
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("Actions")
                 .accessibilityHint("Shows more actions for \(item.title)")
             }
         }
         .font(.system(size: 12))
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
         .frame(height: 34)
         .accessibilityElement(children: .contain)
     }
@@ -206,6 +256,8 @@ struct CommandCenterView: View {
         switch kind {
         case .canceled: return "xmark.circle"
         case .succeeded: return "checkmark.circle"
+        case .confirm: return "questionmark.circle.fill"
+        case .hint: return "character.cursor.ibeam"
         case .unavailable, .failed: return "exclamationmark.triangle.fill"
         }
     }
@@ -215,6 +267,7 @@ struct CommandCenterView: View {
 
 /// The calculator's result: expression, arrow, answer, in one card.
 private struct CommandCenterCardRow: View {
+    @ObservedObject var hover: CommandCenterHover
     let item: CommandCenterItem
     let card: CommandCenterCard
     let isSelected: Bool
@@ -237,14 +290,10 @@ private struct CommandCenterCardRow: View {
             .minimumScaleFactor(0.4)
             .padding(.horizontal, 12)
             .frame(height: CommandCenterLayout.cardHeight - 8)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.primary.opacity(isSelected ? 0.12 : 0.07))
-            )
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CommandCenterButtonStyle(isSelected: isSelected, isHovered: hover.target == item.id.rawValue, cornerRadius: 14, resting: 0.07))
+        .commandCenterHover(hover, item.id.rawValue)
+        .padding(.vertical, 4)
         .focusable(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(card.input) equals \(card.output)")
@@ -254,18 +303,26 @@ private struct CommandCenterCardRow: View {
 }
 
 private struct CommandCenterRow: View {
+    @ObservedObject var hover: CommandCenterHover
     let item: CommandCenterItem
+    /// The item's title, or what it does with the text typed after it.
+    let title: String
     let isSelected: Bool
     let activate: () -> Void
 
     var body: some View {
         Button(action: activate) {
             HStack(spacing: 10) {
-                CommandCenterIcon(item: item)
+                CommandCenterIcon(item: item, isLit: (isSelected || isHovered) && item.unavailableReason == nil)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title)
-                        .font(.system(size: 13))
-                        .foregroundStyle(item.unavailableReason == nil ? .primary : .secondary)
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.system(size: 13))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .foregroundStyle(item.unavailableReason == nil ? .primary : .secondary)
+                        if let alias = item.alias, !alias.isEmpty { CommandCenterBadge(text: alias) }
+                    }
                     if let line = item.unavailableReason ?? item.detail {
                         Text(line)
                             .font(.system(size: 11))
@@ -275,41 +332,151 @@ private struct CommandCenterRow: View {
                     }
                 }
                 Spacer(minLength: 8)
+                if let hotkey = item.hotkey { CommandCenterBadge(text: hotkey) }
                 Text(item.subtitle)
                     .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
             .padding(.horizontal, 10)
             .frame(height: CommandCenterLayout.rowHeight)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(isSelected ? Color.primary.opacity(0.1) : .clear)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CommandCenterButtonStyle(isSelected: isSelected, isHovered: isHovered))
+        .commandCenterHover(hover, item.id.rawValue)
         // Tab moves between controls, not through every result.
         .focusable(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.title)
+        .accessibilityLabel(title)
         .accessibilityValue(spokenValue)
         .accessibilityHint(item.unavailableReason == nil ? item.primaryTitle : "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
+    private var isHovered: Bool { hover.target == item.id.rawValue }
+
     // Typed on its own: inline in `body` it slowed type checking.
     private var spokenValue: String {
         if let reason = item.unavailableReason { return "Unavailable. \(reason)" }
-        return [item.detail, item.subtitle].compactMap { $0 }.joined(separator: ". ")
+        return [item.detail, item.subtitle, item.alias.map { "Alias \($0)" }, item.hotkey.map { "Shortcut \($0)" }]
+            .compactMap { $0 }.joined(separator: ". ")
+    }
+}
+
+/// An alias or shortcut on a row.
+private struct CommandCenterBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.08)))
+    }
+}
+
+/// All of the selected clipboard entry: its text, image or files.
+private struct CommandCenterSidePreview: View {
+    let item: CommandCenterItem
+    let content: CommandCenterPreviewContent
+    let center: CommandCenter
+    @State private var image: NSImage?
+    @State private var missing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            main.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if !item.facts.isEmpty {
+                Divider()
+                VStack(spacing: 4) {
+                    ForEach(Array(item.facts.enumerated()), id: \.offset) { _, fact in
+                        HStack {
+                            Text(fact.label).foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            Text(fact.value).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                }
+                .font(.system(size: 11))
+                .padding(12)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Preview")
+        .task(id: item.id) {
+            image = nil
+            missing = false
+            guard case .clipboardImage(let id) = content else { return }
+            let found = await center.clipboardImage(id)
+            guard !Task.isCancelled else { return }
+            image = found
+            missing = found == nil
+        }
+    }
+
+    @ViewBuilder private var main: some View {
+        switch content {
+        case .text(let text):
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let color = item.swatch.flatMap(ColorText.parse) {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color(nsColor: color))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.15)))
+                            .frame(height: 90)
+                    }
+                    Text(text).font(.system(size: 12)).textSelection(.enabled)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        case .clipboardImage:
+            Group {
+                if let image {
+                    Image(nsImage: image).resizable().scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                } else if missing {
+                    Text("This image could not be read.").foregroundStyle(.secondary)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .files(let paths):
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(paths, id: \.self) { path in
+                        HStack(spacing: 8) {
+                            Image(nsImage: CommandCenterIconCache.icon(for: path)).resizable().frame(width: 20, height: 20)
+                            Text((path as NSString).lastPathComponent).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                        }
+                        .help(path)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 }
 
 /// The app's own icon for app rows, else the SF Symbol.
 private struct CommandCenterIcon: View {
     let item: CommandCenterItem
+    /// Selected or under the pointer: a symbol is drawn at full strength.
+    let isLit: Bool
 
     var body: some View {
-        if let glyph = item.glyph {
+        if let color = item.swatch.flatMap(ColorText.parse) {
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color(nsColor: color))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.primary.opacity(0.2)))
+                .frame(width: 20, height: 20)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+        } else if let glyph = item.glyph {
             Text(glyph)
                 .font(.system(size: 20))
                 .frame(width: 24)
@@ -327,7 +494,7 @@ private struct CommandCenterIcon: View {
             Image(systemName: item.symbolName ?? "command")
                 .font(.system(size: 14))
                 .frame(width: 24)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isLit ? .primary : .secondary)
                 .accessibilityHidden(true)
         }
     }
@@ -372,6 +539,7 @@ private struct CommandCenterKeyHint: View {
 
 private struct CommandCenterActionPanel: View {
     @ObservedObject var center: CommandCenter
+    @ObservedObject var hover: CommandCenterHover
 
     var body: some View {
         VStack(spacing: 0) {
@@ -425,13 +593,9 @@ private struct CommandCenterActionPanel: View {
                     .font(.system(size: 13))
                     .padding(.horizontal, 8)
                     .frame(height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(action.kind == state.actionPanel?.highlight ? Color.primary.opacity(0.1) : .clear)
-                    )
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CommandCenterButtonStyle(isSelected: action.kind == state.actionPanel?.highlight, isHovered: hover.target == "action:\(action.kind)", cornerRadius: 7))
+                .commandCenterHover(hover, "action:\(action.kind)")
                 .focusable(false)
                 .accessibilityLabel(action.title)
                 .accessibilityValue(action.disabledReason.map { "Unavailable. \($0)" } ?? "")
@@ -504,6 +668,14 @@ private struct CommandCenterDetails: View {
     let item: CommandCenterItem?
 
     var body: some View {
+        // Script output can be long: at its own height when it fits, else scrolling.
+        ViewThatFits(in: .vertical) {
+            rows
+            ScrollView { rows }
+        }
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let item, !item.facts.isEmpty {
                 // A server card: what the listing said, nothing guessed.
@@ -572,7 +744,11 @@ struct CommandCenterTextField: NSViewRepresentable {
     func updateNSView(_ field: FocusingTextField, context: Context) {
         context.coordinator.onChange = onChange
         let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
-        if !composing, field.stringValue != text { field.stringValue = text }
+        if !composing, field.stringValue != text {
+            field.stringValue = text
+            // Text the panel put there is there to be typed after.
+            field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        }
     }
 
     final class Coordinator: NSObject, NSTextFieldDelegate {

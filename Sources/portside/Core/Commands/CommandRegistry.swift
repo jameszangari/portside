@@ -55,13 +55,19 @@ struct CommandDescriptor {
     /// SF Symbol shown beside the title in Command Center. nil uses a generic one.
     let symbolName: String?
     let input: CommandInputSchema
+    /// What the command belongs to in Command Center ("System"). nil shows
+    /// the owning module's title.
+    let group: String?
+    /// Asked in Command Center before it runs ("Quit all 9 apps?"), read when
+    /// the list is built. nil runs right away.
+    let confirmation: () -> String?
     /// nil when the command can run now, otherwise the reason it cannot.
-    let unavailableReason: () -> String?
+    var unavailableReason: () -> String?
     /// Scopes that must be granted at validation and again just before the handler.
     let requiredPermissions: [PermissionScope]
     /// Read-only executor: the handler returns an outcome and the registry
     /// owns validation, availability and cancellation.
-    let handler: @MainActor (CommandInput) async -> Result<String?, CommandFailure>
+    var handler: @MainActor (CommandInput) async -> Result<String?, CommandFailure>
 
     init(
         id: CommandID,
@@ -69,6 +75,8 @@ struct CommandDescriptor {
         keywords: [String] = [],
         symbolName: String? = nil,
         input: CommandInputSchema = .none,
+        group: String? = nil,
+        confirmation: @escaping () -> String? = { nil },
         unavailableReason: @escaping () -> String? = { nil },
         requiredPermissions: [PermissionScope] = [],
         handler: @escaping @MainActor (CommandInput) async -> Result<String?, CommandFailure>
@@ -78,6 +86,8 @@ struct CommandDescriptor {
         self.keywords = keywords
         self.symbolName = symbolName
         self.input = input
+        self.group = group
+        self.confirmation = confirmation
         self.unavailableReason = unavailableReason
         self.requiredPermissions = requiredPermissions
         self.handler = handler

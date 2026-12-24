@@ -8,12 +8,15 @@ enum PermissionScope: Hashable, CustomStringConvertible {
     case accessibility
     /// Window previews. An OS grant like Accessibility, read without prompting.
     case screenRecording
+    /// Events for Command Center's schedule (the Calendar widget asks by itself).
+    case calendars
     case app(String)
 
     var description: String {
         switch self {
         case .accessibility: return "Accessibility"
         case .screenRecording: return "Screen Recording"
+        case .calendars: return "Calendars"
         case .app(let name): return name
         }
     }

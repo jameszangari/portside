@@ -731,6 +731,7 @@ struct MenuBarLivePreviewCard: View {
 /// The launcher panel: search field, mixed result kinds, and the shortcut.
 struct CommandCenterLauncherPreview: View {
     let shortcut: String?
+    let look: DockLook?
 
     var body: some View {
         ZStack {
@@ -754,7 +755,7 @@ struct CommandCenterLauncherPreview: View {
                 row("plus.forwardslash.minus", "Calculator", "App", selected: false)
                 row("link", "Team calendar", "Quicklink", selected: false)
             }
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .modifier(CommandCenterPreviewBackground(look: look))
             .padding(.horizontal, 40).padding(.vertical, 10)
         }
     }
@@ -767,19 +768,53 @@ struct CommandCenterLauncherPreview: View {
             Text(kind).font(.system(size: 10)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 10).frame(height: 24)
-        .background(selected ? Color.accentColor.opacity(0.3) : .clear)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(selected ? 0.12 : 0)).padding(.horizontal, 4))
+    }
+}
+
+/// The panel's background at preview size.
+private struct CommandCenterPreviewBackground: ViewModifier {
+    let look: DockLook?
+
+    func body(content: Content) -> some View {
+        if var small = look {
+            let _ = small.cornerRadius = min(small.cornerRadius * 0.6, 14)
+            content.dockTextScrim(small).dockBackground(small)
+        } else {
+            content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+}
+
+/// One style, as a small search panel.
+struct CommandCenterStylePicture: View {
+    let look: DockLook?
+
+    var body: some View {
+        ZStack {
+            PreviewDesktop()
+            VStack(alignment: .leading, spacing: 5) {
+                Capsule().fill(Color.primary.opacity(0.6)).frame(width: 34, height: 4)
+                RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.2)).frame(height: 8)
+                Capsule().fill(Color.primary.opacity(0.3)).frame(width: 48, height: 4)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .frame(width: 92)
+            .modifier(CommandCenterPreviewBackground(look: look))
+        }
     }
 }
 
 struct CommandCenterLauncherPreviewCard: View {
     let shortcut: String?
+    let look: DockLook?
 
     var body: some View {
         SettingsPreviewCard(
             title: "Command Center preview",
             summary: "A search box over apps, commands, Settings panes and quicklinks. Return opens the highlighted row."
         ) {
-            CommandCenterLauncherPreview(shortcut: shortcut)
+            CommandCenterLauncherPreview(shortcut: shortcut, look: look)
         }
     }
 }

@@ -338,32 +338,28 @@ final class ModuleRegistry {
     /// handler run as a task of the current activation, so disabling the
     /// module cancels it and the caller gets a failure, not a late success.
     private func gated(_ descriptor: CommandDescriptor, by id: ModuleID, title: String) -> CommandDescriptor {
-        CommandDescriptor(
-            id: descriptor.id,
-            title: descriptor.title,
-            keywords: descriptor.keywords,
-            symbolName: descriptor.symbolName,
-            input: descriptor.input,
-            unavailableReason: { [weak self] in
-                guard let self else { return "\(title) is turned off." }
-                return self.blockReason(id, title: title) ?? descriptor.unavailableReason()
-            },
-            requiredPermissions: descriptor.requiredPermissions,
-            handler: { [weak self] input in
-                guard let context = self?.entries[id]?.context,
-                      let work = context.task({ await descriptor.handler(input) }) else {
-                    return .failure(CommandFailure(reason: "\(title) is turned off."))
-                }
-                let outcome = await withTaskCancellationHandler {
-                    await work.value
-                } onCancel: {
-                    work.cancel()
-                }
-                guard context.isActive else {
-                    return .failure(CommandFailure(reason: "\(title) stopped before the command finished."))
-                }
-                return outcome
+        // A copy, not a new one built field by field: a field left out there
+        // once dropped the question asked before Empty Trash.
+        var gated = descriptor
+        gated.unavailableReason = { [weak self] in
+            guard let self else { return "\(title) is turned off." }
+            return self.blockReason(id, title: title) ?? descriptor.unavailableReason()
+        }
+        gated.handler = { [weak self] input in
+            guard let context = self?.entries[id]?.context,
+                  let work = context.task({ await descriptor.handler(input) }) else {
+                return .failure(CommandFailure(reason: "\(title) is turned off."))
             }
-        )
+            let outcome = await withTaskCancellationHandler {
+                await work.value
+            } onCancel: {
+                work.cancel()
+            }
+            guard context.isActive else {
+                return .failure(CommandFailure(reason: "\(title) stopped before the command finished."))
+            }
+            return outcome
+        }
+        return gated
     }
 }

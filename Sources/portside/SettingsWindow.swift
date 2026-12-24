@@ -67,6 +67,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         show()
     }
 
+    /// Opens Settings on one section, as a search result does.
+    @MainActor func open(_ entry: SettingsSearchEntry) {
+        show()
+        navigation.open(entry)
+    }
+
     func show() {
         let window = self.window ?? makeWindow()
         self.window = window

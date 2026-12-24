@@ -15,6 +15,7 @@ Only these hosts:
 | `api.anthropic.com` | AI Usage widget with Claude, after you allow it | Claude Code's sign-in token, to ask for your usage |
 | `api.github.com` | AI Usage widget with Copilot, after you allow it | The GitHub CLI's token, to ask for your Copilot quota. The optional Copilot CLI source is off by default. |
 | Spotify's artwork host (`https` only) | Now Playing with Spotify | A cover art request for the current track |
+| `www.ecb.europa.eu` | Currency Rates on (off by default), when Command Center opens and the rates are over 12 hours old | A request for the day's rate table. Never the amount or currencies you type. |
 
 ## Permissions
 
@@ -26,14 +27,14 @@ macOS asks when a feature first needs them.
 - **System Audio Recording:** optional actual-playback measurement. Audio buffers are reduced to levels locally and discarded, never saved or sent. Full Disk Access does not grant this permission.
 - **Screen Recording:** optional window previews in the App Switcher, captured with ScreenCaptureKit only while the switcher is open, kept in memory, never saved or sent.
 - **Bluetooth:** optional Live AirPods levels (Top Notch, off by default). Portside listens for the battery levels AirPods broadcast nearby, only while a pair is connected. Off in restricted mode.
-- **Calendar:** the Calendar widget's next event and the Top Notch meeting countdown (off in restricted mode).
-- **Automation:** Finder (empty Trash, Trash count), System Events (Open at Login), Spotify or Music (Now Playing; other players need no permission), Terminal or iTerm (bring an agent's tab forward). The Shortcuts tool runs `/usr/bin/shortcuts` only when you pick a shortcut.
+- **Calendar:** the Calendar widget's next event and the Top Notch meeting countdown (off in restricted mode), and Command Center's My Schedule, which reads today's and tomorrow's events when the panel opens.
+- **Automation:** Finder (empty Trash, Trash count), System Events (Open at Login, dark mode), Spotify or Music (Now Playing; other players need no permission), Terminal or iTerm (bring an agent's tab forward). The Shortcuts tool runs `/usr/bin/shortcuts` only when you pick a shortcut.
 - **Keychain:** Clipboard History keeps its encryption key in your login keychain (`com.james.portside.clipboard-history`, this Mac only, available while unlocked).
 - **Files and folders:** only the folders you add to Command Center file search, and files you drop on the Top Notch.
 
 ## Files Portside writes
 
-- `~/Library/Application Support/com.james.portside/`: `dock.json` and its backups, `native-dock-backup.json` while the macOS Dock is hidden, plus `agent-hook.sh` and `agents/` if you install the agent hooks. Optional tools add their own files there, each only once used: Command Center history, snippets and searchable folders (`command-center-*.json`), encrypted clipboard text (`command-center-clipboard.bin`, kept for the time you choose and cleared by Clear History), the Top Notch file list (`notch-shelf-files.json`, paths only, not copies), a chosen menu bar icon, and menu bar backups and a crash journal.
+- `~/Library/Application Support/com.james.portside/`: `dock.json` and its backups, `native-dock-backup.json` while the macOS Dock is hidden, plus `agent-hook.sh` and `agents/` if you install the agent hooks. Optional tools add their own files there, each only once used: Command Center history, snippets and searchable folders, favorites and shortcuts, and the scripts folder (`command-center-*.json`), the last currency rates (`currency-rates.json`), encrypted clipboard history (`command-center-clipboard.bin` and the `command-center-clipboard.images` folder, kept for the time you choose and cleared by Clear History), the Top Notch file list (`notch-shelf-files.json`, paths only, not copies), a chosen menu bar icon, and menu bar backups and a crash journal.
 - `~/Library/Logs/Portside/update.log`.
 - Only if you click Install Hooks: entries in `~/.claude/settings.json`, `~/.codex/hooks.json` and `~/.codex/config.toml`, each backed up once to `<file>.portside.bak`. Remove Hooks undoes it.
 - With "Hide the macOS Dock" on: `autohide` and `autohide-delay` in `com.apple.dock`, restored on quit.
@@ -47,10 +48,14 @@ AI Usage reads Claude Code's keychain token only after you agree, Codex's local 
 
 Each is optional and off by default.
 
-- **Clipboard History** keeps the text you copy (text only) for the time you choose, a day by default, encrypted with a key in your keychain, and never syncs or sends it. It skips what apps mark as secret, copies made while a password field has the keyboard, built-in password managers and the apps you skip. It cannot recognize every secret. Turning it off drops it from memory; the encrypted file stays until it expires or you clear it.
+- **Clipboard History** keeps the text you copy for the time you choose, a day by default, encrypted with a key in your keychain, and never syncs or sends it. It skips what apps mark as secret, copies made while a password field has the keyboard, built-in password managers and the apps you skip. It cannot recognize every secret. Turning it off drops it from memory; the encrypted file stays until it expires or you clear it. "Keep images and files too" is a separate choice, off by default: images are encrypted the same way, one file each, and only the paths of copied files are kept. A pinned entry stays until you unpin, delete or clear it.
 - **Files** reads the names of files and folders inside the folders you add, never their contents, and does not follow symbolic links. The index lives in memory and is dropped when you remove the folder or turn Files off.
 - **Shortcuts** runs only the Apple Shortcut you pick, with no input, through macOS's own `shortcuts` tool. A search never runs one.
-- **Snippets, quicklinks and learned order** stay on this Mac. Learned order keeps which result you opened, how often and when, never what you typed.
+- **Snippets, quicklinks, favorites, aliases, shortcuts and learned order** stay on this Mac. Learned order keeps which result you opened, how often and when, never what you typed.
+- **Snippet Keywords** listens to typing in other apps to spot a keyword. It keeps at most the last 31 characters, in memory only, and forgets them on a click, an app switch, a shortcut or a password field. Nothing typed is written, logged or sent. Putting the text in uses the pasteboard for a moment and then puts back what was there.
+- **Script Commands** runs only the script you pick, from the one folder you chose. A script can do anything you can, so only add ones you trust.
+- **Open Windows and App Menus** read window titles and menu names through Accessibility while the panel is open and keep them in memory only.
+- **Web search** opens your browser with what you typed, only when you pick that row.
 - **Local AI** uses an on-device model for port questions only. It has no cloud fallback, downloads no model and starts no runtime.
 
 ## Local Servers

@@ -47,7 +47,7 @@ final class QuickAnswersTests: XCTestCase {
     }
 
     func testMalformedInputIsSyntaxAndNeverEvaluatesText() {
-        for text in ["", " ", "2+", "*3", "(1+2", "1+2)", "2 2", "1..2", "1.2.3", "abc", "2+x", "sqrt(4)", "1e3", "$(echo 1)",
+        for text in ["", " ", "2+", "*3", "(1+2", "1+2)", "2 2", "1..2", "1.2.3", "abc", "2+x", "sqrt", "1e3", "$(echo 1)",
                      "`ls`", "1;2", "2**3", "()", "5173:80", "0x10", "1,000+1"] {
             XCTAssertEqual(failure(text), .syntax, text)
         }
@@ -228,7 +228,7 @@ final class QuickAnswersTests: XCTestCase {
         let module = CommandCenterModule(center: CommandCenter(commands: CommandRegistry(), moduleTitle: { _ in nil }),
                                          chords: Just(nil).eraseToAnyPublisher(), actions: actions)
         let descriptor = try XCTUnwrap(module.commands().first { $0.id == CommandCenterModule.copyTextCommand })
-        XCTAssertEqual(descriptor.input, .string(maxLength: 256))
+        XCTAssertEqual(descriptor.input, .string(maxLength: CommandCenterModule.copyLimit))
         let result = await descriptor.handler(.string("🚀"))
         XCTAssertEqual(copied, ["🚀"])
         if case .failure = result { XCTFail() }

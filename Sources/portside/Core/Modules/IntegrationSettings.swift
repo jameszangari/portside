@@ -190,7 +190,7 @@ extension PermissionScope {
     /// Whether System Settings has a pane for this scope.
     var hasPrivacyPane: Bool {
         switch self {
-        case .accessibility, .screenRecording: return true
+        case .accessibility, .screenRecording, .calendars: return true
         case .app: return false
         }
     }
@@ -205,6 +205,10 @@ extension PermissionScope {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                 NSWorkspace.shared.open(url)
             }
+        case .calendars:
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                NSWorkspace.shared.open(url)
+            }
         case .app:
             break
         }
@@ -217,6 +221,8 @@ extension PermissionScope {
             return "For anything that touches other apps' windows, menu bar icons or keys: keeping windows clear of the dock, window lists, arranging the menu bar, and volume and brightness in the Top Notch."
         case .screenRecording:
             return "For window pictures in the App Switcher. One still picture of each window, only while the switcher is open. Nothing is saved or sent."
+        case .calendars:
+            return "For your next meetings in Command Center and the Calendar widget. Read on this Mac only."
         case .app(let name):
             return "A Portside switch for \(name)."
         }
@@ -229,6 +235,8 @@ extension PermissionScope {
             return "Without it those stay off. The dock itself works the same."
         case .screenRecording:
             return "Without it you see app icons instead."
+        case .calendars:
+            return "Without it no events are shown."
         case .app:
             return "Features that need it stay off."
         }

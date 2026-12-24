@@ -2,6 +2,19 @@
 
 Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and the backlog. The long dated build log that used to live here was removed for the public release; it is in the git history.
 
+## Command Center: Raycast parity (2026-12-24)
+
+- [x] Favorites, aliases, a shortcut for any result, hidden rows, sections before you type, typed text after a name, web search fallback, copy or paste on Return, a question before anything that loses work.
+- [x] System commands, app actions, macOS Settings panes, units, dates, time zones, currency, dictionary, calculator functions.
+- [x] Optional modules, all off by default: Window Layouts, Open Windows, App Menus, My Schedule, Script Commands, Currency Rates, Snippet Keywords. Clipboard History gained images, files, pins, type filters and a preview.
+- [x] Fixed on the way: Safari was not listed unless it was running (macOS 27 keeps it outside /Applications); a late app list left the highlight on the web search.
+- [x] Fixed before release: the module registry dropped a command's question, so Empty Trash ran on the first Return. `testTheQuestionSurvivesRegistrationAndOneReturnRunsNothing` covers it with stand-in actions.
+- [x] Hover and pressed states on everything clickable, kept apart from the keyboard selection; the footer's main action and Cancel are now buttons. The panel matches the Dock, the menu bar or macOS glass (`CommandCenterStyle.swift`).
+- [ ] Hand test: move the pointer over results, actions and the footer; type with the pointer resting on a row (nothing under it should light up); double click a row that asks a question (it must not answer it); each style over a busy window.
+- Debug builds: `PORTSIDE_COMMAND_CENTER="5 mi in km"` shows the panel for a screenshot. It takes no keyboard and runs no command.
+- [ ] Hand test: `empty trash` asks on the first Return and Esc cancels; pasting into an app; window layouts on two displays; a snippet keyword in TextEdit and never in a password field; `menu` in a few apps; joining a meeting; a script with an argument; a copied image shown and pasted back; pick a color; lock; restart shows macOS's dialog (cancel it).
+- Known gaps: no AI chat, extension store, notes, focus sessions, translator, search inside files, `{cursor}` in snippets, inline scripts that refresh, or scripts with more than one argument.
+
 ## Settings clarity pass (2026-12-23)
 
 - [x] Every pane reworded in plain language, with one switch and at most a line of help per control. Outdated directions ("General > Keyboard", "Settings > Integrations") and the wrong "Nothing uses it yet" line for Local AI are gone; the privacy detail that was in footers is in `docs/PRIVACY.md`.
