@@ -1,8 +1,8 @@
 import AppKit
 import os
 
-/// Hides the native Dock with the autohide-delay trick and restores it
-/// exactly. No UI and no private APIs: reads and writes go through public
+/// Hides the native Dock with a huge reveal delay and slide time, and restores
+/// it exactly. No UI and no private APIs: reads and writes go through public
 /// CFPreferences on the `com.apple.dock` domain, and the Dock is restarted
 /// with `killall Dock` so it rereads them.
 ///
@@ -23,10 +23,15 @@ enum NativeDock {
         "autohide", "autohide-delay", "autohide-time-modifier", "orientation",
         "tilesize", "magnification", "largesize", "show-recents",
     ]
-    static let touchedKeys = ["autohide", "autohide-delay"]
+    static let touchedKeys = ["autohide", "autohide-delay", "autohide-time-modifier"]
 
     /// Seconds before the native Dock reveals (about 11.5 days).
     static let hiddenDelay: Double = 1_000_000
+
+    /// Slide time multiplier while hidden. The Dock can skip its reveal delay
+    /// (seen right after Notification Center was used); a slide this slow
+    /// should then never bring it into view.
+    static let hiddenSlide: Double = 1_000_000
 
     /// A prior delay at or above this means another app (or a crashed
     /// Portside) already hid the Dock this way. Saving that as the "real"
@@ -296,10 +301,14 @@ enum NativeDock {
     /// True when the current values are the ones `hide()` writes.
     static func looksHidden() -> Bool {
         guard case .bool(true)? = try? read("autohide") else { return false }
-        switch try? read("autohide-delay") {
-        case .real(let delay)?: return delay == hiddenDelay
-        case .integer(let delay)?: return Double(delay) == hiddenDelay
-        default: return false
+        return number("autohide-delay") == hiddenDelay && number("autohide-time-modifier") == hiddenSlide
+    }
+
+    private static func number(_ key: String) -> Double? {
+        switch try? read(key) {
+        case .real(let value)?: return value
+        case .integer(let value)?: return Double(value)
+        default: return nil
         }
     }
 
@@ -419,14 +428,15 @@ enum NativeDock {
         do {
             try write("autohide", .bool(true))
             try write("autohide-delay", .real(hiddenDelay))
+            try write("autohide-time-modifier", .real(hiddenSlide))
             try synchronize()
             try restartDock()
             guard looksHidden() else {
-                throw Failure.verify("autohide = \(String(describing: try? read("autohide"))), autohide-delay = \(String(describing: try? read("autohide-delay")))")
+                throw Failure.verify(touchedKeys.map { "\($0) = \(String(describing: try? read($0)))" }.joined(separator: ", "))
             }
             backup.state = .hidden
             try writeBackup(backup)
-            logger.info("hide: done, verified autohide = true and autohide-delay = \(hiddenDelay, format: .fixed(precision: 0))")
+            logger.info("hide: done, verified \(touchedKeys.joined(separator: ", "), privacy: .public)")
         } catch {
             logger.error("hide: failed (\(error.localizedDescription, privacy: .public)), rolling back")
             do {

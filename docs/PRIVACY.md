@@ -37,7 +37,7 @@ macOS asks when a feature first needs them.
 - `~/Library/Application Support/com.james.portside/`: `dock.json` and its backups, `native-dock-backup.json` while the macOS Dock is hidden, plus `agent-hook.sh` and `agents/` if you install the agent hooks. Optional tools add their own files there, each only once used: Command Center history, snippets and searchable folders, favorites and shortcuts, and the scripts folder (`command-center-*.json`), the last currency rates (`currency-rates.json`), encrypted clipboard history (`command-center-clipboard.bin` and the `command-center-clipboard.images` folder, kept for the time you choose and cleared by Clear History), the Top Notch file list (`notch-shelf-files.json`, paths only, not copies), a chosen menu bar icon, and menu bar backups and a crash journal.
 - `~/Library/Logs/Portside/update.log`.
 - Only if you click Install Hooks: entries in `~/.claude/settings.json`, `~/.codex/hooks.json` and `~/.codex/config.toml`, each backed up once to `<file>.portside.bak`. Remove Hooks undoes it.
-- With "Hide the macOS Dock" on: `autohide` and `autohide-delay` in `com.apple.dock`, restored on quit.
+- With "Hide the macOS Dock" on: `autohide`, `autohide-delay` and `autohide-time-modifier` in `com.apple.dock`, restored on quit.
 - Menu bar hiding on macOS 27 (experimental), only after you grant each file in Settings and with a backup first: the saved item order in `com.apple.MenuBar.plist` (then `MenuBarAgent` restarts to read it), and the per-app menu bar list in Control Center's settings (Native method). The Live Activities switch writes only `RemoteLiveActivitiesEnabled` in `com.apple.controlcenter`, when you flip it, backed up first.
 
 ## What widgets read

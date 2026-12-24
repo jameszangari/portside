@@ -15,6 +15,12 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 - [ ] Hand test: `empty trash` asks on the first Return and Esc cancels; pasting into an app; window layouts on two displays; a snippet keyword in TextEdit and never in a password field; `menu` in a few apps; joining a meeting; a script with an argument; a copied image shown and pasted back; pick a color; lock; restart shows macOS's dialog (cancel it).
 - Known gaps: no AI chat, extension store, notes, focus sessions, translator, search inside files, `{cursor}` in snippets, inline scripts that refresh, or scripts with more than one argument.
 
+## macOS Dock showing after Notification Center (2026-12-24)
+
+- [x] Cause, from the Dock's own log: a pointer reaching the bottom edge about 0.3 s after the Notification Center hot corner made the Dock reveal at once, ignoring its reveal delay (4 of 4 times). Portside's settings were still in place.
+- [x] While hidden, `autohide-time-modifier` is now huge too, so a reveal that skips the delay should be too slow to see. Saved and restored exactly like the other keys.
+- [ ] Hand test: open and close Notification Center from its hot corner, then go straight to the dock. Also check Mission Control, App Expose, and that quitting Portside brings the macOS Dock back at its normal speed.
+
 ## Settings clarity pass (2026-12-23)
 
 - [x] Every pane reworded in plain language, with one switch and at most a line of help per control. Outdated directions ("General > Keyboard", "Settings > Integrations") and the wrong "Nothing uses it yet" line for Local AI are gone; the privacy detail that was in footers is in `docs/PRIVACY.md`.
