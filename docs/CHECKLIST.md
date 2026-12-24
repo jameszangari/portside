@@ -15,6 +15,17 @@ Status of the milestones in `docs/PLAN.md`, what still needs a hand check, and t
 - [ ] Hand test: `empty trash` asks on the first Return and Esc cancels; pasting into an app; window layouts on two displays; a snippet keyword in TextEdit and never in a password field; `menu` in a few apps; joining a meeting; a script with an argument; a copied image shown and pasted back; pick a color; lock; restart shows macOS's dialog (cancel it).
 - Known gaps: no AI chat, extension store, notes, focus sessions, translator, search inside files, `{cursor}` in snippets, inline scripts that refresh, or scripts with more than one argument.
 
+## Dock right-click menus (2026-12-24)
+
+- [x] Option items were broken: measuring the menu moved Hide Others and Force Quit to its end, away from Hide and Quit. Order is now kept, with a test.
+- [x] Matched to the macOS Dock's own menu definitions (`DockMenus.plist`): Finder gets Relaunch and never Quit, apps that are not running get Open, a hung app offers Force Quit without a key, folder menus use headed sections with Options and Open below. Command turns Quit into Relaunch (Portside's own).
+- [x] Windows and commands copied from the native menu no longer get a folder icon. A Finder menu without Options is copied too.
+- [x] Settings > Appearance > Right-click menus: macOS or Match Dock (`DockMenuStyle.swift`).
+- [x] Checked on macOS 27.0 with real menus and screenshots: both styles, Option and Command held (posted events), and Relaunch on Calculator, normal and forced.
+- [ ] Hand test: Option and Command on a real keyboard, before and after opening the menu; Finder > Relaunch; Relaunch on an app with unsaved changes, then Cancel (it must stay open); hold-click and release on an item; Match Dock on each edge, in a group grid, in light mode and with submenus.
+- [ ] Match Dock on macOS 26 (if the menu window is laid out differently there, it keeps the macOS look).
+- Known gaps: no Assign To (Spaces) in Options and no Show Recents; an app's own submenus are not copied; pressing Option on a Finder menu adds a row at the bottom, which can cover the edge of the dock.
+
 ## Badge bounces with its icon (2026-12-24)
 
 - [x] Issue #106: the bounce window drew only the app icon, so the badge stayed on the tile. The badge is now drawn into the bouncing icon, and the tile (dock or group grid) hides its own until the bounce ends. A badge that changes or clears mid-bounce is redrawn.

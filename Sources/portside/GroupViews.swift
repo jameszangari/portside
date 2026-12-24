@@ -128,6 +128,8 @@ struct GroupTileView: View {
             .appKitContextMenu(edge: edge, hold: hold, magnifyID: DockEntry.group(group).id) {
                 let menu = NSMenu()
                 menu.autoenablesItems = false
+                menu.addItem(ClosureMenuItem(isExpanded ? "Close" : "Open", onToggle))
+                menu.addItem(.separator())
                 menu.addItem(ClosureMenuItem("Rename", onRename))
                 menu.addItem(ClosureMenuItem("Change Icon...", onRename))
                 menu.addItem(.separator())
@@ -593,7 +595,7 @@ private struct GroupAppCell: View {
             AppTileMenu.build(.init(
                 app: app, running: running, isPinned: true, dockModel: dockModel,
                 leading: [("Remove from Group", { dockModel.removeFromGroup(app, groupID: groupID) })],
-                offersDockItems: false))
+                offersDockItems: false, onOpen: { onLaunch(app, nil) }))
         }
     }
 }

@@ -563,7 +563,8 @@ final class AssertionShelfSurface: MenuBarShelfSurface {
 
     /// Reached only from an explicit hide, so the eye never just does nothing.
     private func explainLocationOnce(_ problem: String) {
-        guard !explainedLocation, NSApp != nil else { return }
+        // Not under XCTest: the alert would wait for a click forever.
+        guard !explainedLocation, NSApp?.isRunning == true else { return }
         explainedLocation = true
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()

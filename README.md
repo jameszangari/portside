@@ -72,7 +72,8 @@ Every detail: [docs/FEATURES.md](docs/FEATURES.md). Short lists per surface belo
 <summary><b>⚓ Dock</b></summary>
 
 - Reveal starts within a frame of touching the edge. Bottom, Left or Right, on every display.
-- Pin, reorder, drag out to remove, drop files on apps. Running and recent apps, badges, native tile menus.
+- Pin, reorder, drag out to remove, drop files on apps. Running and recent apps, badges.
+- Native tile menus: hold Option for Force Quit, Command to relaunch. They can match your dock's look.
 - Activity icons: camera, microphone, playing audio, and "working" dots for busy apps and coding agents.
 - **Widgets:** Clock, Battery, Calendar, Weather, System Stats, CPU, Memory, Now Playing (with album art), Agents, AI Usage (Claude, Codex, Copilot). Small, Wide or Extra Wide.
 - **Groups and stacks:** app groups with grids and custom icons, folder stacks (grid, fan or list), network shares, web links, Trash.

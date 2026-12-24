@@ -79,6 +79,7 @@ enum SettingsSearch {
         .init(.appearance, "Background", "Background", "dock glass liquid frosted solid color gradient blur"),
         .init(.appearance, "Badges", "Show notification badges", "notification count red"),
         .init(.appearance, "Badges", "Badge color", "notification count red"),
+        .init(.appearance, "Right-click menus", "Right-click menus", "context menu style match dock background"),
         .init(.widgets, nil, "Widgets", "clock calendar weather system stats cpu ram memory battery now playing usage"),
         .init(.widgets, "AI plans to show", "AI plans to show", "usage providers claude codex copilot"),
         .init(.widgets, "AI plans to show", "Ask the Copilot command line tool", "allow cli quota checks"),

@@ -499,6 +499,15 @@ final class DockModel: Codable, ObservableObject {
         persist()
     }
 
+    /// Background of the dock's right-click menus (Settings > Appearance).
+    @Published private(set) var menuStyle: DockMenuStyle = .system
+
+    func setMenuStyle(_ style: DockMenuStyle) {
+        guard style != menuStyle else { return }
+        menuStyle = style
+        persist()
+    }
+
     func setBadgeCustomColor(_ color: PaletteColor, persist shouldPersist: Bool = true) {
         if color != badgeCustomColor { badgeCustomColor = color }
         if badgeColor != .custom { badgeColor = .custom }
@@ -1232,6 +1241,7 @@ final class DockModel: Codable, ObservableObject {
         case hideNativeDock, nativeDockExplained, openSettingsOnLaunch, appIcon, showAgentNotch, automaticUpdateChecks, agentNotchSettings
         case showTrash, trashAccessHintDismissed
         case showBadges, badgeColor, badgeCustomColor
+        case menuStyle
         case activityIcons
         case stacks, layout, widgetSizes, usageProviders, usageClaudeConsent, usageCopilotConsent, usageCopilotCLIEnabled
         case iconStyle, background, cornerRadius
@@ -1277,6 +1287,7 @@ final class DockModel: Codable, ObservableObject {
         trashAccessHintDismissed = (try? c.decodeIfPresent(Bool.self, forKey: .trashAccessHintDismissed)) ?? false
         showBadges = (try? c.decodeIfPresent(Bool.self, forKey: .showBadges)) ?? true
         badgeColor = (try? c.decodeIfPresent(BadgeColor.self, forKey: .badgeColor)) ?? .macOS
+        menuStyle = (try? c.decodeIfPresent(DockMenuStyle.self, forKey: .menuStyle)) ?? .system
         badgeCustomColor = (try? c.decodeIfPresent(PaletteColor.self, forKey: .badgeCustomColor)) ?? BadgeColor.defaultCustom
         activityIcons = c.value(.activityIcons, or: ActivityIconSettings())
         stacks = (try? c.decodeIfPresent([FolderStack].self, forKey: .stacks)) ?? []
@@ -1385,6 +1396,7 @@ final class DockModel: Codable, ObservableObject {
         try c.encode(trashAccessHintDismissed, forKey: .trashAccessHintDismissed)
         try c.encode(showBadges, forKey: .showBadges)
         try c.encode(badgeColor, forKey: .badgeColor)
+        try c.encode(menuStyle, forKey: .menuStyle)
         try c.encode(badgeCustomColor, forKey: .badgeCustomColor)
         try c.encode(activityIcons, forKey: .activityIcons)
         try c.encode(stacks, forKey: .stacks)

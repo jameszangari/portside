@@ -232,8 +232,7 @@ struct PortsideTileView: View {
                 // SIGTERM, not forceTerminate: the signal handler still puts
                 // the macOS Dock back, and SIGKILL would leave it hidden.
                 let force = ClosureMenuItem("Force Quit") { kill(getpid(), SIGTERM) }
-                force.keyEquivalentModifierMask = .option
-                force.isAlternate = true
+                force.makeAlternate(holding: .option)
                 menu.addItem(force)
                 return menu
             }
@@ -292,7 +291,7 @@ struct DockItemView: View {
             .accessibilityAction { open(flags: []) }
         .dockHoverTarget(id: app.id, title: app.displayName)
         .appKitContextMenu(edge: edge, hold: hold, magnifyID: app.id) {
-            AppTileMenu.build(.init(app: app, running: running, isPinned: isPinned, dockModel: dockModel))
+            AppTileMenu.build(.init(app: app, running: running, isPinned: isPinned, dockModel: dockModel, onOpen: { open(flags: []) }))
         }
     }
 

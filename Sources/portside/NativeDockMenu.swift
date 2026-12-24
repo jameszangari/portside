@@ -14,7 +14,7 @@ private let nativeMenuLogger = Logger(subsystem: "com.james.portside", category:
 /// in about 30 to 70ms. It works with the Dock hidden, but the menu does draw
 /// for those few frames.
 ///
-/// Only items above the Dock's own Options submenu are copied. Options, Quit,
+/// Only items above the Dock's own part (from Options down) are copied. Options, Quit,
 /// Hide and Remove from Dock act on the native Dock and have Portside
 /// equivalents, so they are never pressed from here. Recent-document items
 /// also expose no URL over Accessibility, so icons are inferred from the
@@ -34,6 +34,8 @@ enum NativeDockMenu {
         let isMarked: Bool
         /// Position in the native menu, to find the same item again.
         let index: Int
+        /// A recent document or folder, which gets an icon.
+        var isRecent = false
     }
 
     /// Titles that are dock / app commands, not recent files or folders.
@@ -49,6 +51,8 @@ enum NativeDockMenu {
     struct Snapshot {
         fileprivate let tile: AXUIElement
         let entries: [Entry]
+        /// False when the Dock says the app stopped responding.
+        let isResponding: Bool
 
         /// The Dock's menu is closed by now, so this opens it again and
         /// presses the item with this title, at the same place if possible.
@@ -117,9 +121,13 @@ enum NativeDockMenu {
             }
         }
         if entries.last?.title == nil { entries.removeLast(entries.isEmpty ? 0 : 1) }
+        let recent = recents(titles: entries.map(\.title), marked: entries.map(\.isMarked), windows: windowTitles(of: app).union([app.displayName]))
+        for index in entries.indices { entries[index].isRecent = recent[index] }
+        let notResponding = dockString("APPLICATION_NOT_RESPONDING")
+        let isResponding = !entries.contains { !$0.isEnabled && $0.title != nil && $0.title == notResponding }
         let ms = (CACurrentMediaTime() - started) * 1000
         nativeMenuLogger.info("\(app.displayName, privacy: .public): \(entries.count) items in \(ms, format: .fixed(precision: 0))ms")
-        return Snapshot(tile: tile, entries: entries)
+        return Snapshot(tile: tile, entries: entries, isResponding: isResponding)
     }
 
     /// Long window titles fit the menu; the full title still finds the item.
@@ -128,10 +136,48 @@ enum NativeDockMenu {
         return title.prefix(maxTitleLength / 2) + "..." + title.suffix(maxTitleLength / 2 - 3)
     }
 
+    /// Which rows are recents, by elimination, since Accessibility does not
+    /// say: not in the window list and not a command (known, "New ...", or
+    /// ending in an ellipsis; a file extension settles that). The window list
+    /// is the section with the current window's check, or the first one that
+    /// names an open window. Only that one: Finder's recents can share a name
+    /// with a window.
+    static func recents(titles: [String?], marked: [Bool], windows: Set<String>) -> [Bool] {
+        var result: [Bool] = []
+        let sections = titles.indices.split(whereSeparator: { titles[$0] == nil })
+        let windowList = sections.first { $0.contains { marked[$0] } }
+            ?? sections.first { $0.contains { windows.contains(titles[$0] ?? "") } }
+        for section in sections {
+            while result.count < section.startIndex { result.append(false) }
+            for index in section {
+                let title = titles[index] ?? ""
+                let isCommand = commandTitles.contains(title) || title.hasPrefix("New ")
+                    || title.hasSuffix("\u{2026}") || title.hasSuffix("...")
+                let isFile = !(title as NSString).pathExtension.isEmpty
+                result.append(section != windowList && (isFile || !isCommand))
+            }
+        }
+        while result.count < titles.count { result.append(false) }
+        return result
+    }
+
+    private static func windowTitles(of app: PinnedApp) -> Set<String> {
+        guard let id = app.bundleIdentifier,
+              let running = NSRunningApplication.runningApplications(withBundleIdentifier: id).first else { return [] }
+        let element = AXUIElementCreateApplication(running.processIdentifier)
+        // A busy app must not hold up its menu.
+        AXUIElementSetMessagingTimeout(element, 0.1)
+        let windows = value(element, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        return Set(windows.prefix(20).compactMap { window in
+            AXUIElementSetMessagingTimeout(window, 0.05)
+            return value(window, kAXTitleAttribute) as? String
+        })
+    }
+
     /// Icon beside a copied recent item, matching the native Dock menu.
-    /// Window rows (marked) and known commands stay text-only.
+    /// Windows and commands stay text-only.
     static func icon(for entry: Entry) -> NSImage? {
-        guard let title = entry.title, !entry.isMarked, !commandTitles.contains(title) else { return nil }
+        guard let title = entry.title, entry.isRecent else { return nil }
         let image: NSImage
         let ext = (title as NSString).pathExtension
         if !ext.isEmpty {
@@ -202,8 +248,33 @@ enum NativeDockMenu {
         return nil
     }
 
-    /// The items above Options, the last item with a submenu (found by shape,
-    /// since its title is localized). No submenu: nothing is safe to copy.
+    /// How many items come before the Dock's own part of the menu. That part
+    /// starts at Options; Finder's can have no Options, and then it starts at
+    /// Show All Windows or Hide. Titles are in the Dock's language. If none
+    /// match, the last item with a submenu is taken for Options. Nil: nothing
+    /// is safe to copy.
+    static func copyableCount(titles: [String], hasSubmenu: [Bool], string: (String) -> String? = dockString) -> Int? {
+        let options = string("OPTIONS")
+        if let index = titles.indices.last(where: { hasSubmenu[$0] && titles[$0] == options }) { return index }
+        for key in ["SHOW_ALL_WINDOWS", "HIDE", "SHOW"] {
+            guard let title = string(key) else { continue }
+            if let index = titles.lastIndex(of: title) { return index }
+        }
+        return hasSubmenu.lastIndex(of: true)
+    }
+
+    /// The Dock's own menu titles in the user's language.
+    static func dockString(_ key: String) -> String? { dockStrings[key] }
+
+    private static let dockStrings: [String: String] = {
+        guard let dock = Bundle(path: "/System/Library/CoreServices/Dock.app") else { return [:] }
+        let language = Bundle.preferredLocalizations(from: dock.localizations, forPreferences: Locale.preferredLanguages).first
+        guard let url = dock.url(forResource: "DockMenus", withExtension: "strings", subdirectory: nil, localization: language ?? "en"),
+              let strings = NSDictionary(contentsOf: url) as? [String: String] else { return [:] }
+        return strings
+    }()
+
+    /// The items the app and its windows put in the menu.
     private static func copyableItems(of menu: AXUIElement) -> [Item] {
         let keys = [kAXTitleAttribute, kAXEnabledAttribute, kAXMenuItemMarkCharAttribute, kAXChildrenAttribute] as CFArray
         let items: [Item] = children(menu).enumerated().map { index, element in
@@ -216,7 +287,7 @@ enum NativeDockMenu {
             return Item(element: element, title: read(0) ?? "", isEnabled: read(1) ?? false,
                         isMarked: !(mark ?? "").isEmpty, hasSubmenu: !(submenu ?? []).isEmpty, index: index)
         }
-        guard let options = items.lastIndex(where: \.hasSubmenu) else { return [] }
-        return Array(items[..<options])
+        guard let count = copyableCount(titles: items.map(\.title), hasSubmenu: items.map(\.hasSubmenu)) else { return [] }
+        return Array(items[..<count])
     }
 }

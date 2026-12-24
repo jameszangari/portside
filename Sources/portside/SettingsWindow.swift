@@ -1032,7 +1032,7 @@ private struct DockSettings: View {
                             }
                         }
                     }
-                    activityToggle(\.working, .working, "Working", "The app is busy. Choose which apps by right-clicking them in the dock.")
+                    activityToggle(\.working, .working, "Working", "The app is busy. To choose which apps, right-click one in the dock, then Options.")
                 }
             }
         }
@@ -1622,6 +1622,15 @@ private struct AppearanceSettings: View {
                             dockModel.setBadgeCustomColor(value, persist: persist)
                         }
                     }
+                }
+                SettingsFold("Right-click menus", symbol: "contextualmenu.and.cursorarrow", summary: dockModel.menuStyle.title) {
+                    SettingsChoiceCards(
+                        selection: Binding(get: { dockModel.menuStyle }, set: { dockModel.setMenuStyle($0) }),
+                        choices: DockMenuStyle.allCases.map { ($0, $0.title) }, columns: 2
+                    ) { CommandCenterStylePicture(look: $0.look(dock: dockModel.look)) }
+                    Text(dockModel.menuStyle == .dock
+                        ? "The menus use your dock's background and corners, and change with them."
+                        : "The menus look like every other menu on your Mac.").helperStyle()
                 }
                 SettingsFoldRow("Background", symbol: "square.fill.on.square.fill", summary: backgroundSummary, open: $backgroundOpen)
             }

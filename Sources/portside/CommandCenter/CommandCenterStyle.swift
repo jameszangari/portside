@@ -28,11 +28,7 @@ enum CommandCenterStyle: String, Codable, CaseIterable, Sendable {
             look.cornerRadius = menuBar.cornerRadius
         case .system: return nil
         }
-        look.cornerRadius = min(look.cornerRadius, Self.largestCorner)
-        // The panel opens over other windows: a see-through color needs a blur
-        // or their text shows between the results.
-        if look.background.style == .solid, look.background.solid.opacity < 0.95 { look.background.solid.blur = true }
-        return look
+        return look.overWindows(largestCorner: Self.largestCorner)
     }
 }
 

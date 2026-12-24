@@ -129,6 +129,9 @@ final class DockEngine {
         self.dockPanel = DockPanel(dockModel: dockModel, strip: strip, magnifier: magnifier)
         self.edgeTracker = EdgeTracker(edge: dockModel.edge)
         hover.setEdge(dockModel.edge)
+        MenuKeyFocus.shared.menuLook = { [weak dockModel] in
+            dockModel.flatMap { $0.menuStyle.look(dock: $0.look) }
+        }
         MenuKeyFocus.shared.onPresentationEnded = { [weak self] in
             self?.flushPendingSettingsKeyFocus()
         }
