@@ -9,6 +9,9 @@ extension NSRunningApplication {
     /// this app's executable. Still -1 if there is no single match. Any thread.
     var livePID: pid_t {
         let reported = processIdentifier
+        // The Dock watchdog runs Portside's executable too, so a search for
+        // Portside itself would find two.
+        if reported <= 0, self == .current { return getpid() }
         guard reported <= 0, let path = executableURL?.path else { return reported }
         return LivePID.shared.resolve(path: path, launched: launchDate, terminated: isTerminated) ?? reported
     }

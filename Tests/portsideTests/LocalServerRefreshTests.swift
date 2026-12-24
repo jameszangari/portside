@@ -185,8 +185,8 @@ final class LocalServerRefreshTests: XCTestCase {
         makeStore()
         store.setViewing(true)
         _ = await store.refresh()
-        try? await Task.sleep(for: .milliseconds(60))
-        XCTAssertGreaterThan(source.listings, 1, "viewing plus a list starts the loop")
+        let looped = await waitUntil { self.source.listings > 1 }
+        XCTAssertTrue(looped, "viewing plus a list starts the loop")
         makeStore()
         _ = await store.refresh()
         try? await Task.sleep(for: .milliseconds(80))
