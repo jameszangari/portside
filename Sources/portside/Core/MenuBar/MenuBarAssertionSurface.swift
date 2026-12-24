@@ -1001,18 +1001,28 @@ enum MenuBarDrawnOwners {
         return collect(windows: windows) { window in
             guard let children = attribute(window, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
             return children.map { child in
+                // Everything the agent knows about the item in one round trip:
+                // this runs for every item, every 1.5 s with the pill shape.
+                let known = attributes(child, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXIdentifierAttribute])
+                var identifier = known[3] as? String
+                var next = (known[2] as? [AXUIElement])?.first
                 var element = child
                 var owner = agentPID
                 while true {
                     var pid: pid_t = 0
                     guard AXUIElementGetPid(element, &pid) == .success else { break }
                     owner = pid
+                    // Another app's item: its own process is not asked anything.
                     if pid != agentPID { break }
-                    guard let next = (attribute(element, kAXChildrenAttribute) as? [AXUIElement])?.first else { break }
-                    element = next
+                    guard let inner = next else { break }
+                    element = inner
+                    guard AXUIElementGetPid(inner, &pid) == .success, pid == agentPID else { continue }
+                    let deeper = attributes(inner, [kAXChildrenAttribute, kAXIdentifierAttribute])
+                    next = (deeper[0] as? [AXUIElement])?.first
+                    identifier = (deeper[1] as? String) ?? (known[3] as? String)
                 }
-                let identifier = (attribute(element, kAXIdentifierAttribute) as? String) ?? (attribute(child, kAXIdentifierAttribute) as? String) ?? ""
-                return Item(pid: owner, frame: frame(of: child) ?? .zero, isOverflowControl: owner == agentPID && identifier.isEmpty)
+                return Item(pid: owner, frame: frame(position: known[0], size: known[1]) ?? .zero,
+                            isOverflowControl: owner == agentPID && (identifier ?? "").isEmpty)
             }
         }
     }
@@ -1028,10 +1038,11 @@ enum MenuBarDrawnOwners {
         return result.isEmpty ? nil : result
     }
 
-    private nonisolated static func frame(of element: AXUIElement) -> CGRect? {
-        guard let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute) else { return nil }
+    nonisolated static func frame(position: CFTypeRef?, size: CFTypeRef?) -> CGRect? {
+        guard let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
         var origin = CGPoint.zero
         var extent = CGSize.zero
+        // A missing attribute comes back as an AXValue holding an error, which fails here.
         guard AXValueGetValue(position as! AXValue, .cgPoint, &origin), AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
         return CGRect(origin: origin, size: extent)
     }
@@ -1039,5 +1050,13 @@ enum MenuBarDrawnOwners {
     private nonisolated static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+
+    /// Several attributes in one call, in the order asked; all nil if it fails.
+    private nonisolated static func attributes(_ element: AXUIElement, _ names: [String]) -> [CFTypeRef?] {
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &values) == .success,
+              let read = values as? [CFTypeRef], read.count == names.count else { return Array(repeating: nil, count: names.count) }
+        return read
     }
 }

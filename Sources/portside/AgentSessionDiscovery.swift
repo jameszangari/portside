@@ -327,7 +327,7 @@ enum AgentSessionDiscovery {
     }
 
     private static func runningApp(ofBundleIDs ids: [String]) -> NSRunningApplication? {
-        NSWorkspace.shared.runningApplications.first { app in ids.contains(where: { app.bundleIdentifier == $0 }) }
+        ids.lazy.compactMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }.first
     }
 
     /// PID from T3's OpenCode server registry, else any live `opencode-servers` entry.

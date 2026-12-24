@@ -23,16 +23,35 @@ class SystemStatsWidget: DockWidget {
 
     private var previousTicks: (busy: UInt64, total: UInt64)?
 
+    /// Every change redraws the tile, so while no window shows it (a hidden
+    /// dock) the numbers are only kept, and shown once it is back.
+    let visibility = WindowVisibility()
+    private var latest: (cpu: Double?, memory: Double) = (nil, 0)
+
+    init() {
+        // After the dock's slide, so the redraw is not part of it.
+        visibility.onAppear = { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.show() }
+        }
+    }
+
     func refresh() {
         if let ticks = SystemStatsWidget.cpuTicks() {
             if let previous = previousTicks, ticks.total > previous.total {
-                cpu = Double(ticks.busy - previous.busy) / Double(ticks.total - previous.total)
+                latest.cpu = Double(ticks.busy - previous.busy) / Double(ticks.total - previous.total)
             }
             previousTicks = ticks
         }
         if let mem = SystemStatsWidget.memoryUsage() {
-            memory = mem
+            latest.memory = mem
         }
+        // Before the first reading there is nothing better on the tile.
+        if visibility.isVisible || cpu == 0 || memory == 0 { show() }
+    }
+
+    private func show() {
+        if let next = latest.cpu, next != cpu { cpu = next }
+        if latest.memory != memory { memory = latest.memory }
     }
 
     func activate() {
@@ -43,6 +62,7 @@ class SystemStatsWidget: DockWidget {
 
     var body: some View {
         StatsView(cpu: cpu, memory: memory, metric: metric)
+            .reportsWindow(to: visibility)
     }
 
     // MARK: - Mach

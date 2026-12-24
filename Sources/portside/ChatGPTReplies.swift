@@ -32,7 +32,7 @@ final class ChatGPTReplies {
     private var lastScan = ""
 
     func sessions() -> [AgentSession] {
-        let app = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == Self.bundleID }
+        let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).first
         let reason = app == nil ? "app not running" : !AXIsProcessTrusted() ? "no Accessibility" : nil
         if reason != skipped {
             skipped = reason

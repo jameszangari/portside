@@ -195,6 +195,7 @@ final class AppActivity: ObservableObject {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                DockVisibleApps.appsChanged()
                 if name == NSWorkspace.didTerminateApplicationNotification,
                    let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                    let id = app.bundleIdentifier, self?.playerPlaying[id] != nil {
@@ -438,8 +439,7 @@ final class AppActivity: ObservableObject {
 
     /// Regular (Dock-visible) apps, keyed by bundle id or path.
     private func dockApps() -> [DockApp] {
-        NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && !$0.isTerminated }
+        DockVisibleApps.current()
             .compactMap { app in
                 let path = app.bundleURL.map { DockBadges.standardPath($0.path) }
                 guard let key = app.bundleIdentifier ?? path else { return nil }

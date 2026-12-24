@@ -96,6 +96,7 @@ final class DockBadges: ObservableObject {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                DockVisibleApps.appsChanged()
                 self?.read(reason: "apps changed")
             })
         }
@@ -146,10 +147,9 @@ final class DockBadges: ObservableObject {
         queue.async { [weak self] in
             let started = CACurrentMediaTime()
             // Same set of apps the native Dock shows. Listed here, not on
-            // the main thread: reading activationPolicy for every app costs
-            // milliseconds. NSRunningApplication is thread safe.
-            let apps = NSWorkspace.shared.runningApplications
-                .filter { $0.activationPolicy == .regular }
+            // the main thread: the first read asks LaunchServices about every
+            // app. NSRunningApplication is thread safe.
+            let apps = DockVisibleApps.current()
                 .map { RunningApp(pid: $0.livePID, bundleID: $0.bundleIdentifier, path: $0.bundleURL?.path) }
             let running = apps.map { BadgeSource(path: $0.path.map(Self.standardPath), bundleID: $0.bundleID,
                                                   label: LaunchServicesBadges.label(forPID: $0.pid)) }
