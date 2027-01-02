@@ -15,6 +15,7 @@ Only these hosts:
 | `api.anthropic.com` | AI Usage widget with Claude, after you allow it | Claude Code's sign-in token, to ask for your usage |
 | `api.github.com` | AI Usage widget with Copilot, after you allow it | The GitHub CLI's token, to ask for your Copilot quota. The optional Copilot CLI source is off by default. |
 | Spotify's artwork host (`https` only) | Now Playing with Spotify | A cover art request for the current track |
+| The T3 Code computers you add (`https` only) | After you paste a pairing link in Settings > Widgets, while Agents or Top Notch is on | A sign-in that can only read threads. The server sends its thread list; Portside keeps each thread's state, agent, time and project folder in memory and drops the rest. |
 | `www.ecb.europa.eu` | Currency Rates on (off by default), when Command Center opens and the rates are over 12 hours old | A request for the day's rate table. Never the amount or currencies you type. |
 
 ## Permissions
@@ -29,7 +30,7 @@ macOS asks when a feature first needs them.
 - **Bluetooth:** optional Live AirPods levels (Top Notch, off by default). Portside listens for the battery levels AirPods broadcast nearby, only while a pair is connected. Off in restricted mode.
 - **Calendar:** the Calendar widget's next event and the Top Notch meeting countdown (off in restricted mode), and Command Center's My Schedule, which reads today's and tomorrow's events when the panel opens.
 - **Automation:** Finder (empty Trash, Trash count), System Events (Open at Login, dark mode), Spotify or Music (Now Playing; other players need no permission), Terminal or iTerm (bring an agent's tab forward). The Shortcuts tool runs `/usr/bin/shortcuts` only when you pick a shortcut.
-- **Keychain:** Clipboard History keeps its encryption key in your login keychain (`com.james.portside.clipboard-history`, this Mac only, available while unlocked).
+- **Keychain:** Clipboard History keeps its encryption key in your login keychain (`com.james.portside.clipboard-history`, this Mac only, available while unlocked). The sign-in for each T3 Code computer you add is there too (`com.james.portside.t3-servers`) until you remove it in Settings; to end it on the other side, use Authorized clients in that T3 Code.
 - **Files and folders:** only the folders you add to Command Center file search, and files you drop on the Top Notch.
 
 ## Files Portside writes
@@ -55,6 +56,7 @@ Each is optional and off by default.
 - **Snippet Keywords** listens to typing in other apps to spot a keyword. It keeps at most the last 31 characters, in memory only, and forgets them on a click, an app switch, a shortcut or a password field. Nothing typed is written, logged or sent. Putting the text in uses the pasteboard for a moment and then puts back what was there.
 - **Script Commands** runs only the script you pick, from the one folder you chose. A script can do anything you can, so only add ones you trust.
 - **Open Windows and App Menus** read window titles and menu names through Accessibility while the panel is open and keep them in memory only.
+- **Agents and music** show what the Agents and Now Playing widgets already read, including thread titles, only while the panel is open. Titles are not saved or logged. `t3` followed by text hands that text to T3 Code on this Mac when you press Return.
 - **Web search** opens your browser with what you typed, only when you pick that row.
 - **Local AI** uses an on-device model for port questions only. It has no cloud fallback, downloads no model and starts no runtime.
 

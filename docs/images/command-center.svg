@@ -46,14 +46,14 @@
   <text class="key" x="376" y="57" text-anchor="end">⌥Space</text>
   <rect class="tint" x="54" y="80" width="332" height="30" rx="8"/>
   <rect class="ink" x="62" y="86" width="18" height="18" rx="4"/>
-  <text class="t" x="90" y="94">localhost:5173</text><text class="tm" x="90" y="106">node · my-app</text>
+  <text class="t" x="90" y="94">my-app on port 5173</text><text class="tm" x="90" y="106">node · only this Mac</text>
   <text class="key" x="376" y="99" text-anchor="end">↩ Open</text>
   <rect class="soft" x="62" y="118" width="18" height="18" rx="4"/>
-  <text class="t" x="90" y="126">Stop Server</text><text class="tm" x="90" y="138">Asks first, SIGTERM only</text>
+  <text class="t" x="90" y="126">Stop Server</text><text class="tm" x="90" y="138">Asks first</text>
   <rect class="soft" x="62" y="150" width="18" height="18" rx="4"/>
   <text class="t" x="90" y="158">Safari</text><text class="tm" x="90" y="170">Application</text>
   <rect class="soft" x="62" y="182" width="18" height="18" rx="4"/>
   <text class="t" x="90" y="190">2 + 2 = 4</text><text class="tm" x="90" y="202">Calculator, copy result</text>
   <text class="label" x="24" y="252">Command Center</text>
-  <text class="hint" x="24" y="272">Apps, windows, clipboard, snippets, scripts, math, servers</text>
+  <text class="hint" x="24" y="272">Apps, music, agents, clipboard, scripts, math, servers</text>
 </svg>

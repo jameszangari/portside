@@ -140,6 +140,7 @@ The menu bar's background moves with the song (Settings > Menu Bar > Music).
 | App icons | Working dots on T3 Code, Claude, Codex, and any app running a Claude Code or Codex job (such as Crate) |
 
 - Works with Claude Code, Codex, OpenCode, T3 Code (including Cursor in T3), Bionic (LM Studio) and ChatGPT chats, plus `claude -p` / `codex exec` runs inside other apps (such as Crate), whose dock icon gets the thinking indicator.
+- Shows T3 Code agents on your other computers too, such as a home server. Paste a pairing link once in Settings > Widgets; Portside can only read the threads there.
 - Click an agent to jump to its exact Terminal or iTerm tab, or its window.
 - Connect Claude Code and Codex CLI once in Settings > Widgets. It adds a small hook to their settings and backs them up first.
 
@@ -157,11 +158,14 @@ One keyboard-first panel that never leaves the current app.
 | Math, units, dates, time zones, dictionary, emoji | **Clipboard history:** text, plus images and files if you choose; pin and filter |
 | Quicklinks and snippets that take text (`{query}`, `{clipboard}`, `{date}`) | **Snippet keywords** that expand as you type in any app |
 | Web search, listed last and sent only when you pick it | **Script commands**, including ones written for Raycast |
+| Six quick actions on ⌘1 to ⌘6: your favorites, Sleep, Lock Screen | **Ports in use**, named by project: open or stop a dev server |
+| Music controls, and coding agents and T3 Code threads by name | **Cliff Capture** recording, when that app is installed |
+| A first screen you arrange: tiles, music player and sections | |
 | Favorites, aliases and a global shortcut for any result | **Schedule** with one-key meeting join, Apple Shortcuts, files, menu bar items, currency rates |
 
 Anything that loses work (Empty Trash, Quit All Apps, Force Quit) asks first and needs a second Return. Return copies by default; Settings can make it paste. The panel can match your Dock, your menu bar or plain macOS glass.
 
-**Local Servers** lists the TCP servers your account runs: search by port, copy the address, open it, or stop it after you confirm. With Local AI on, ask "What's using port 5173?" and Apple's on-device model reads the question. No cloud.
+**Local Servers** lists the TCP servers your account runs: type `ports`, press Return to open a dev server in your browser, copy its address, or stop it after you confirm. With Local AI on, ask "What's using port 5173?" and Apple's on-device model reads the question. No cloud.
 
 </details>
 
@@ -206,6 +210,7 @@ No telemetry, no account. Nothing leaves your Mac except the requests below, and
 | Anthropic | AI Usage with Claude, after you agree | Claude Code's token, to read your usage |
 | GitHub | AI Usage with Copilot, after you agree | GitHub CLI's token, to read your quota |
 | Spotify | Now Playing with Spotify | A cover art request |
+| Your other computers with T3 Code | You add one in Settings > Widgets | A read-only sign-in, to follow its threads |
 | European Central Bank | Currency Rates in Command Center (off by default) | A request for the day's rates, not what you typed |
 
 | Permission | Used for |
